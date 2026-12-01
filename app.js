@@ -1,0 +1,1126 @@
+// app.js — Scotland Bird Map
+import * as spots from './store.js';
+import * as ebird from './ebird.js';
+
+const APP_VERSION = '1.0.0';
+const SCOTLAND_CENTER = [57.0, -4.2];
+const SCOTLAND_ZOOM = 7;
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const MONTHS_LONG = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+const SEASONS = [
+  { name: 'Spring', months: [3, 4, 5] },
+  { name: 'Summer', months: [6, 7, 8] },
+  { name: 'Autumn', months: [9, 10, 11] },
+  { name: 'Winter', months: [12, 1, 2] },
+];
+const LIGHT_LABEL = { morning: 'Morning', evening: 'Evening', both: 'Morning & evening', any: 'Any time' };
+const RATING_COLOURS = { 0: '#80868b', 1: '#9aa0a6', 2: '#f9ab00', 3: '#fa7b17', 4: '#ea4335', 5: '#a142f4' };
+const RATING_TEXT = { 1: 'Poor', 2: 'Fair', 3: 'Good', 4: 'Very good', 5: 'Outstanding' };
+
+const $ = (sel) => document.querySelector(sel);
+const isPhone = () => window.matchMedia('(max-width: 720px)').matches;
+
+// ---------- small helpers ----------
+const escapeHtml = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function store(key, value) {
+  try {
+    if (value === undefined) return JSON.parse(localStorage.getItem(key));
+    localStorage.setItem(key, JSON.stringify(value));
+  } catch { /* storage blocked */ }
+  return undefined;
+}
+
+function timeAgo(ms) {
+  const mins = Math.round((Date.now() - ms) / 60000);
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins} min ago`;
+  const hrs = Math.round(mins / 60);
+  if (hrs < 24) return `${hrs} hour${hrs === 1 ? '' : 's'} ago`;
+  const days = Math.round(hrs / 24);
+  return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+function formatDate(s) {
+  const d = new Date(String(s).replace(' ', 'T'));
+  return Number.isNaN(d.getTime()) ? String(s) : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+}
+
+// "Apr–Jun, Oct" style summary; handles wrap-around (Nov–Feb).
+function monthsSummary(months) {
+  if (!months?.length) return '';
+  if (months.length === 12) return 'All year';
+  const set = new Set(months);
+  const runs = [];
+  let start = null;
+  // start scanning after a gap so runs that wrap the year stay together
+  let offset = 1;
+  while (set.has(offset) && offset <= 12) offset++;
+  for (let i = 0; i < 12; i++) {
+    const m = ((offset - 1 + i) % 12) + 1;
+    if (set.has(m) && start === null) start = m;
+    const next = (m % 12) + 1;
+    if (set.has(m) && !set.has(next)) { runs.push([start, m]); start = null; }
+  }
+  return runs.map(([a, b]) => (a === b ? MONTHS[a - 1] : `${MONTHS[a - 1]}–${MONTHS[b - 1]}`)).join(', ');
+}
+
+const starsHtml = (n) => (n ? `<span class="stars" aria-label="${n} out of 5">${'★'.repeat(n)}<span class="off">${'★'.repeat(5 - n)}</span></span>` : '<span class="muted">Not rated</span>');
+const directionsUrl = (lat, lng) => `https://www.google.com/maps/dir/?api=1&destination=${lat},${lng}`;
+const fmtCoords = (lat, lng) => `${lat.toFixed(5)}, ${lng.toFixed(5)}`;
+
+const ICON = {
+  pin: '<svg viewBox="0 0 24 24"><path d="M12 21s-7-6.2-7-11.5A7 7 0 0 1 19 9.5C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>',
+  bird: '<svg viewBox="0 0 24 24"><path d="M3 13c3-4 6-4 9 0 3-4 6-4 9 0"/><path d="M8 17c1.5-1.5 2.5-1.5 4 0 1.5-1.5 2.5-1.5 4 0"/></svg>',
+  cal: '<svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>',
+  sun: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  hide: '<svg viewBox="0 0 24 24"><path d="M3 11l9-6 9 6v9H3z"/><path d="M8 14h8"/></svg>',
+  car: '<svg viewBox="0 0 24 24"><path d="M5 16V11l2-5h10l2 5v5"/><path d="M3 16h18v3H3z"/><circle cx="7.5" cy="16" r="1"/><circle cx="16.5" cy="16" r="1"/></svg>',
+  star: '<svg viewBox="0 0 24 24"><path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/></svg>',
+  dir: '<svg viewBox="0 0 24 24"><path d="M12 2l10 10-10 10L2 12z"/><path d="M9 13v-2h5l-2-2m2 2l-2 2"/></svg>',
+  edit: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/></svg>',
+  trash: '<svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg>',
+  plus: '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
+  ext: '<svg viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></svg>',
+  search: '<svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg>',
+  globe: '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18"/></svg>',
+  copy: '<svg viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V4H4v12h4"/></svg>',
+};
+
+// ---------- toast ----------
+let toastTimer;
+function toast(message, action) {
+  const el = $('#toast');
+  $('#toast-text').textContent = message;
+  const btn = $('#toast-action');
+  if (action) {
+    btn.textContent = action.label;
+    btn.hidden = false;
+    btn.onclick = () => { el.hidden = true; action.run(); };
+  } else {
+    btn.hidden = true;
+    btn.onclick = null;
+  }
+  el.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.hidden = true; }, action ? 7000 : 4000);
+}
+
+// ---------- map ----------
+const map = L.map('map', {
+  zoomControl: false,
+  center: SCOTLAND_CENTER,
+  zoom: SCOTLAND_ZOOM,
+  minZoom: 5,
+  maxBounds: L.latLngBounds([52.5, -14], [62.5, 3.5]),
+  maxBoundsViscosity: 0.7,
+  tapHold: true,
+});
+map.attributionControl.setPrefix(false);
+
+const BASEMAPS = {
+  map: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19,
+    crossOrigin: '',
+    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
+  }),
+  satellite: L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+    maxZoom: 19,
+    maxNativeZoom: 18,
+    crossOrigin: '',
+    attribution: 'Imagery &copy; Esri, Maxar, Earthstar Geographics, and the GIS User Community',
+  }),
+};
+const THUMBS = {
+  map: 'https://tile.openstreetmap.org/7/62/39.png',
+  satellite: 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/7/39/62',
+};
+let basemap = store('basemap') === 'satellite' ? 'satellite' : 'map';
+function setBasemap(name) {
+  Object.values(BASEMAPS).forEach((l) => map.removeLayer(l));
+  BASEMAPS[name].addTo(map);
+  basemap = name;
+  store('basemap', name);
+  const other = name === 'map' ? 'satellite' : 'map';
+  $('#basemap-label').textContent = other === 'map' ? 'Map' : 'Satellite';
+  $('#basemap-thumb').style.backgroundImage = `url("${THUMBS[other]}")`;
+  $('#basemap-btn').setAttribute('aria-label', `Switch to ${other === 'map' ? 'map' : 'satellite'} view`);
+}
+setBasemap(basemap);
+$('#basemap-btn').addEventListener('click', () => setBasemap(basemap === 'map' ? 'satellite' : 'map'));
+$('#zoom-in').addEventListener('click', () => map.zoomIn());
+$('#zoom-out').addEventListener('click', () => map.zoomOut());
+
+// ---------- state ----------
+let hotspots = [];             // from eBird cache
+const hotspotMarkers = new Map();
+let mySpots = [];
+const spotMarkers = new Map();
+let selected = null;           // { type: 'hotspot'|'spot', id }
+let listMode = false;          // panel is showing the list of what's in view
+let draftMarker = null;
+let placeMarker = null;
+
+// ---------- layers ----------
+const hotspotLayer = L.markerClusterGroup({
+  chunkedLoading: true,
+  showCoverageOnHover: false,
+  maxClusterRadius: 56,
+  disableClusteringAtZoom: 10,
+  spiderfyOnMaxZoom: false,
+  iconCreateFunction(cluster) {
+    const n = cluster.getChildCount();
+    const size = n < 10 ? 30 : n < 100 ? 36 : n < 1000 ? 44 : 52;
+    return L.divIcon({ html: `<div class="hs-cluster" style="width:${size}px;height:${size}px">${n}</div>`, className: '', iconSize: [size, size] });
+  },
+});
+const spotLayer = L.layerGroup();
+
+// Rightmove-style label pins: each hotspot shows its species count.
+// Viewed hotspots fade, reviewed ones turn gold with your star rating.
+const viewed = new Set(store('viewed') || []);
+function markViewed(id) {
+  if (viewed.has(id)) return;
+  viewed.add(id);
+  store('viewed', [...viewed].slice(-5000));
+}
+const reviewFor = (hotspotId) => mySpots.find((s) => s.ebirdLocId === hotspotId) || null;
+
+function hotspotIcon(h, state = '') {
+  const review = reviewFor(h.id);
+  const cls = ['pill', review ? 'reviewed' : '', viewed.has(h.id) ? 'viewed' : '', state].filter(Boolean).join(' ');
+  const label = review
+    ? `<b>★${review.rating || '–'}</b>${h.species ?? '?'}`
+    : `${h.species ?? '?'}<small> sp</small>`;
+  return L.divIcon({ className: 'pill-anchor', iconSize: [0, 0], html: `<div class="${cls}">${label}</div>` });
+}
+
+function pinIcon(rating, extraClass = '') {
+  const colour = extraClass.includes('draft') ? '#1a73e8' : RATING_COLOURS[rating || 0];
+  return L.divIcon({
+    className: `spot-pin ${extraClass}`,
+    iconSize: [32, 42],
+    iconAnchor: [16, 42],
+    html: `<svg viewBox="0 0 32 42" aria-hidden="true"><path fill="${colour}" d="M16 41C16 41 2 25.5 2 15.5a14 14 0 0 1 28 0C30 25.5 16 41 16 41z" stroke="#fff" stroke-width="1.5"/>`
+      + '<g fill="#fff"><rect x="8.5" y="11" width="15" height="10" rx="2"/><rect x="12.5" y="8.5" width="7" height="3.5" rx="1"/></g>'
+      + `<circle cx="16" cy="16" r="3.2" fill="${colour}"/><circle cx="16" cy="16" r="1.6" fill="#fff"/></svg>`,
+  });
+}
+
+const layerState = { ebird: store('layer:ebird') !== false, spots: store('layer:spots') !== false };
+function setLayer(name, on) {
+  layerState[name] = on;
+  store('layer:' + name, on);
+  const layer = name === 'ebird' ? hotspotLayer : spotLayer;
+  if (on) layer.addTo(map); else map.removeLayer(layer);
+  $(`#chip-${name}`).setAttribute('aria-pressed', String(on));
+  if (name === 'ebird' && typeof renderSpots === 'function' && mySpots) renderSpots();
+  if (listMode) renderList();
+}
+setLayer('ebird', layerState.ebird);
+setLayer('spots', layerState.spots);
+$('#chip-ebird').addEventListener('click', () => setLayer('ebird', !layerState.ebird));
+$('#chip-spots').addEventListener('click', () => setLayer('spots', !layerState.spots));
+
+
+// ---------- filters ----------
+const filters = Object.assign({ rating: 0, month: 0, light: '', hide: '' }, store('filters') || {});
+const fMonth = $('#f-month');
+MONTHS_LONG.forEach((m, i) => fMonth.insertAdjacentHTML('beforeend', `<option value="${i + 1}">${m}</option>`));
+
+function syncFilterUi() {
+  $('#f-rating').value = String(filters.rating);
+  $('#f-month').value = String(filters.month);
+  $('#f-light').value = filters.light;
+  $('#f-hide').value = filters.hide;
+  const n = (filters.rating ? 1 : 0) + (filters.month ? 1 : 0) + (filters.light ? 1 : 0) + (filters.hide ? 1 : 0);
+  $('#filters-label').textContent = n ? `Filters · ${n}` : 'Filters';
+  $('#chip-filters').classList.toggle('active', n > 0);
+}
+function passesFilters(s) {
+  if (filters.rating && (s.rating || 0) < filters.rating) return false;
+  if (filters.month && s.months.length && !s.months.includes(filters.month)) return false;
+  if (filters.month && !s.months.length) return false;
+  if (filters.light && !(s.light === filters.light || s.light === 'both' || s.light === 'any')) return false;
+  if (filters.hide === 'yes' && !s.hide) return false;
+  if (filters.hide === 'no' && s.hide) return false;
+  return true;
+}
+['rating', 'month', 'light', 'hide'].forEach((k) => {
+  $(`#f-${k}`).addEventListener('change', (e) => {
+    filters[k] = k === 'rating' || k === 'month' ? Number(e.target.value) : e.target.value;
+    store('filters', filters);
+    syncFilterUi();
+    renderSpots();
+  });
+});
+$('#filters-reset').addEventListener('click', () => {
+  Object.assign(filters, { rating: 0, month: 0, light: '', hide: '' });
+  store('filters', filters);
+  syncFilterUi();
+  renderSpots();
+});
+$('#chip-filters').addEventListener('click', (e) => {
+  e.stopPropagation();
+  const open = $('#filters').hidden;
+  $('#filters').hidden = !open;
+  $('#chip-filters').setAttribute('aria-expanded', String(open));
+});
+document.addEventListener('click', (e) => {
+  if (!$('#filters').hidden && !e.target.closest('#filters, #chip-filters')) {
+    $('#filters').hidden = true;
+    $('#chip-filters').setAttribute('aria-expanded', 'false');
+  }
+});
+syncFilterUi();
+
+// ---------- rendering ----------
+function renderHotspots() {
+  hotspotLayer.clearLayers();
+  hotspotMarkers.clear();
+  const markers = hotspots.map((h) => {
+    const isSel = selected?.type === 'hotspot' && selected.id === h.id;
+    const review = reviewFor(h.id);
+    const m = L.marker([h.lat, h.lng], {
+      icon: hotspotIcon(h, isSel ? 'selected' : ''),
+      title: h.name,
+      keyboard: false,
+      riseOnHover: true,
+      zIndexOffset: review ? 500 : 0,
+    });
+    m.on('click', () => showHotspot(h.id, { fromList: listMode }));
+    hotspotMarkers.set(h.id, m);
+    return m;
+  });
+  hotspotLayer.addLayers(markers);
+}
+
+function refreshHotspotIcon(id) {
+  const h = hotspots.find((x) => x.id === id);
+  const m = hotspotMarkers.get(id);
+  if (!h || !m) return;
+  m.setIcon(hotspotIcon(h, selected?.type === 'hotspot' && selected.id === id ? 'selected' : ''));
+}
+
+function highlightHotspot(id, on) {
+  hotspotMarkers.get(id)?.getElement()?.querySelector('.pill')?.classList.toggle('hover', on);
+}
+
+function renderSpots() {
+  spotLayer.clearLayers();
+  spotMarkers.clear();
+  const hotspotIds = new Set(hotspots.map((h) => h.id));
+  for (const s of mySpots) {
+    if (!passesFilters(s)) continue;
+    if (layerState.ebird && s.ebirdLocId && hotspotIds.has(s.ebirdLocId)) continue; // shown as a gold pill
+    const isSel = selected?.type === 'spot' && selected.id === s.id;
+    const m = L.marker([s.lat, s.lng], { icon: pinIcon(s.rating, isSel ? 'selected' : ''), title: s.name, riseOnHover: true, zIndexOffset: 1000 });
+    m.on('click', () => showSpot(s.id));
+    spotMarkers.set(s.id, m);
+    spotLayer.addLayer(m);
+  }
+  updateSpotsStatus();
+}
+
+async function reloadSpots() {
+  try {
+    mySpots = (await spots.list()).sort((a, b) => a.name.localeCompare(b.name));
+  } catch (err) {
+    console.error(err);
+    toast('Couldn\'t open the on-device database. Spots can\'t be saved in this browser mode.');
+    mySpots = [];
+  }
+  renderSpots();
+  if (hotspots.length) renderHotspots();
+  if (listMode) renderList();
+}
+
+function updateSpotsStatus() {
+  const n = mySpots.length;
+  $('#spots-status').textContent = n ? `${n} spot${n === 1 ? '' : 's'} saved on this device.` : 'No spots yet. Use "Add spot" or right-click / long-press the map.';
+}
+
+function setSelected(next) {
+  // un-highlight previous
+  const prevHotspot = selected?.type === 'hotspot' ? selected.id : null;
+  if (selected?.type === 'spot') {
+    const prev = mySpots.find((s) => s.id === selected.id);
+    if (prev) spotMarkers.get(prev.id)?.setIcon(pinIcon(prev.rating));
+  }
+  selected = next;
+  if (prevHotspot) refreshHotspotIcon(prevHotspot);
+  if (next?.type === 'hotspot') { markViewed(next.id); refreshHotspotIcon(next.id); }
+  if (next?.type === 'spot') {
+    const s = mySpots.find((x) => x.id === next.id);
+    if (s) spotMarkers.get(s.id)?.setIcon(pinIcon(s.rating, 'selected'));
+  }
+}
+
+// ---------- panel ----------
+const panel = $('#panel');
+const panelBody = $('#panel-body');
+let onPanelClose = null;
+
+function openPanel(html, { full = false, list = false } = {}) {
+  if (onPanelClose) { const fn = onPanelClose; onPanelClose = null; fn(); }
+  listMode = list;
+  $('#chip-list').setAttribute('aria-pressed', String(list));
+  panelBody.innerHTML = `<div class="panel-bar"><button type="button" class="icon-btn" data-close aria-label="Close">
+    <svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>${html}`;
+  panelBody.querySelector('[data-close]').addEventListener('click', closePanel);
+  panelBody.scrollTop = 0;
+  panel.classList.add('open');
+  panel.classList.toggle('full', full);
+  panel.style.removeProperty('--sheet-offset');
+  panel.setAttribute('aria-hidden', 'false');
+  document.body.classList.add('panel-open');
+}
+function closePanel() {
+  listMode = false;
+  $('#chip-list').setAttribute('aria-pressed', 'false');
+  panel.classList.remove('open', 'full');
+  panel.setAttribute('aria-hidden', 'true');
+  document.body.classList.remove('panel-open');
+  setSelected(null);
+  removeDraft();
+  if (onPanelClose) { const fn = onPanelClose; onPanelClose = null; fn(); }
+}
+
+// Bring a point into view, keeping clear of the panel / sheet.
+function focusOn(lat, lng, minZoom = 12) {
+  const zoom = Math.max(map.getZoom(), minZoom);
+  if (isPhone()) {
+    const pt = map.project([lat, lng], zoom).add([0, window.innerHeight * 0.22]);
+    map.flyTo(map.unproject(pt, zoom), zoom, { duration: 0.6 });
+  } else {
+    const pt = map.project([lat, lng], zoom).subtract([204, 0]);
+    map.flyTo(map.unproject(pt, zoom), zoom, { duration: 0.6 });
+  }
+}
+
+// Bottom-sheet dragging (phones)
+(() => {
+  const handle = $('#sheet-handle');
+  let startY = 0; let startOffset = 0; let moved = false;
+  handle.addEventListener('pointerdown', (e) => {
+    if (!isPhone()) return;
+    handle.setPointerCapture(e.pointerId);
+    startY = e.clientY;
+    const h = panel.getBoundingClientRect().height;
+    startOffset = panel.classList.contains('full') ? 0 : h * 0.45;
+    moved = false;
+    panel.classList.add('dragging');
+  });
+  handle.addEventListener('pointermove', (e) => {
+    if (!panel.classList.contains('dragging')) return;
+    const dy = e.clientY - startY;
+    if (Math.abs(dy) > 4) moved = true;
+    panel.style.setProperty('--sheet-offset', `${Math.max(0, startOffset + dy)}px`);
+    panel.classList.remove('full');
+  });
+  const end = (e) => {
+    if (!panel.classList.contains('dragging')) return;
+    panel.classList.remove('dragging');
+    const h = panel.getBoundingClientRect().height;
+    const offset = moved ? startOffset + (e.clientY - startY) : (startOffset === 0 ? h * 0.45 : 0);
+    panel.style.removeProperty('--sheet-offset');
+    if (offset > h * 0.7) closePanel();
+    else if (offset < h * 0.25) panel.classList.add('full');
+    else panel.classList.remove('full');
+  };
+  handle.addEventListener('pointerup', end);
+  handle.addEventListener('pointercancel', end);
+})();
+
+// ---------- shared detail blocks ----------
+function reviewDetailsHtml(s) {
+  const monthStrip = `<div class="month-strip">${MONTHS.map((m, i) => `<span class="${s.months.includes(i + 1) ? 'on' : ''}">${m[0]}</span>`).join('')}</div>`;
+  return `
+      <li>${ICON.bird}<div style="flex:1"><span class="label">Species to photograph</span>${s.species.length ? `<div class="tags">${s.species.map((x) => `<span class="tag">${escapeHtml(x)}</span>`).join('')}</div>` : '<span class="value muted">None listed</span>'}</div></li>
+      <li>${ICON.cal}<div style="flex:1"><span class="label">Best time</span><span class="value">${s.months.length ? escapeHtml(monthsSummary(s.months)) : '<span class="muted">Not set</span>'}</span>${s.months.length ? monthStrip : ''}</div></li>
+      <li>${ICON.sun}<div><span class="label">Best light</span><span class="value">${LIGHT_LABEL[s.light]}</span></div></li>
+      <li>${ICON.hide}<div><span class="label">Hide</span><span class="value">${s.hide ? 'Yes' : 'No'}</span></div></li>
+      <li>${ICON.car}<div><span class="label">Access & parking</span><span class="value">${s.access ? escapeHtml(s.access) : '<span class="muted">No notes</span>'}</span></div></li>`;
+}
+const backLinkHtml = (fromList) => (fromList ? `<button type="button" class="link-btn back-link" data-act="back">‹ Back to list</button>` : '');
+function bindBack() {
+  panelBody.querySelector('[data-act="back"]')?.addEventListener('click', openList);
+}
+
+// ---------- hotspot view (with your review) ----------
+function showHotspot(id, { fly = false, fromList = false } = {}) {
+  const h = hotspots.find((x) => x.id === id);
+  if (!h) return;
+  const review = reviewFor(h.id);
+  openPanel(`
+    ${backLinkHtml(fromList)}
+    <h1>${escapeHtml(h.name)}</h1>
+    <div class="kicker">eBird hotspot · ${h.species ?? '?'} species recorded</div>
+    <div class="panel-actions">
+      ${review
+        ? `<button type="button" class="btn" data-act="edit">${ICON.edit}Edit review</button>`
+        : `<button type="button" class="btn primary" data-act="save">${ICON.star}Review this spot</button>`}
+      <a class="btn${review ? ' primary' : ''}" href="${directionsUrl(h.lat, h.lng)}" target="_blank" rel="noopener">${ICON.dir}Directions</a>
+      <a class="btn" href="https://ebird.org/hotspot/${encodeURIComponent(h.id)}" target="_blank" rel="noopener">${ICON.ext}eBird</a>
+    </div>
+    ${review ? `
+    <section class="review-card">
+      <div class="review-head"><strong>Your review</strong>${starsHtml(review.rating)}${review.rating ? ` <span class="muted">${RATING_TEXT[review.rating]}</span>` : ''}</div>
+      <ul class="info-list">${reviewDetailsHtml(review)}</ul>
+      <div class="review-foot"><span class="small muted">Reviewed ${escapeHtml(formatDate(review.updatedAt))}</span>
+        <button type="button" class="link-btn danger-link" data-act="delete">Delete review</button></div>
+    </section>` : ''}
+    <ul class="info-list">
+      <li>${ICON.bird}<div><span class="label">Species recorded on eBird</span><span class="value">${h.species ?? 'Unknown'}</span></div></li>
+      <li>${ICON.cal}<div><span class="label">Latest checklist</span><span class="value">${h.latestObsDt ? escapeHtml(formatDate(h.latestObsDt)) : 'None recorded'}</span></div></li>
+      <li>${ICON.pin}<div><span class="label">Location</span><span class="value coords">${fmtCoords(h.lat, h.lng)}</span></div></li>
+    </ul>`);
+  setSelected({ type: 'hotspot', id });
+  bindBack();
+  panelBody.querySelector('[data-act="save"]')?.addEventListener('click', () => openSpotForm({ name: h.name, lat: h.lat, lng: h.lng, ebirdLocId: h.id }));
+  panelBody.querySelector('[data-act="edit"]')?.addEventListener('click', () => openSpotForm(review));
+  panelBody.querySelector('[data-act="delete"]')?.addEventListener('click', () => deleteSpot(review));
+  if (fly) focusOn(h.lat, h.lng);
+}
+
+// ---------- my own spot view ----------
+function showSpot(id, { fly = false, fromList = false } = {}) {
+  const s = mySpots.find((x) => x.id === id);
+  if (!s) return;
+  if (s.ebirdLocId && hotspots.some((h) => h.id === s.ebirdLocId)) { showHotspot(s.ebirdLocId, { fly, fromList }); return; }
+  openPanel(`
+    ${backLinkHtml(fromList)}
+    <h1>${escapeHtml(s.name)}</h1>
+    <div class="kicker">${starsHtml(s.rating)}${s.rating ? ` <span class="muted">${RATING_TEXT[s.rating]}</span>` : ''} · My spot</div>
+    <div class="panel-actions">
+      <a class="btn primary" href="${directionsUrl(s.lat, s.lng)}" target="_blank" rel="noopener">${ICON.dir}Directions</a>
+      <button type="button" class="btn" data-act="edit">${ICON.edit}Edit</button>
+      <button type="button" class="btn danger" data-act="delete">${ICON.trash}Delete</button>
+    </div>
+    <ul class="info-list">
+      ${reviewDetailsHtml(s)}
+      <li>${ICON.pin}<div><span class="label">Location</span><span class="value coords">${fmtCoords(s.lat, s.lng)}</span></div></li>
+    </ul>
+    <p class="small muted">Added ${escapeHtml(formatDate(s.createdAt))}${s.updatedAt !== s.createdAt ? ` · edited ${escapeHtml(formatDate(s.updatedAt))}` : ''}</p>`);
+  setSelected({ type: 'spot', id });
+  bindBack();
+  panelBody.querySelector('[data-act="edit"]').addEventListener('click', () => openSpotForm(s));
+  panelBody.querySelector('[data-act="delete"]').addEventListener('click', () => deleteSpot(s));
+  if (fly) focusOn(s.lat, s.lng);
+}
+
+async function deleteSpot(s) {
+  const isReview = Boolean(s.ebirdLocId && hotspots.some((h) => h.id === s.ebirdLocId));
+  if (!window.confirm(isReview ? `Delete your review of "${s.name}"?` : `Delete "${s.name}"?`)) return;
+  try {
+    await spots.remove(s.id);
+  } catch (err) {
+    console.error(err);
+    toast('Couldn\'t delete that.');
+    return;
+  }
+  await reloadSpots();
+  if (isReview) showHotspot(s.ebirdLocId); else closePanel();
+  toast(isReview ? 'Review deleted' : `Deleted "${s.name}"`, {
+    label: 'Undo',
+    run: async () => {
+      await spots.put({ ...s });
+      await reloadSpots();
+      showSpot(s.id);
+    },
+  });
+}
+
+// ---------- list of what's in view (like a property list) ----------
+const SORTS = {
+  species: { label: 'Most species', fn: (a, b) => (b.species ?? -1) - (a.species ?? -1) },
+  rating: { label: 'My rating', fn: (a, b) => (b.rating || 0) - (a.rating || 0) || (b.species ?? -1) - (a.species ?? -1) },
+  recent: { label: 'Recently birded', fn: (a, b) => String(b.latestObsDt || '').localeCompare(String(a.latestObsDt || '')) },
+  name: { label: 'Name', fn: (a, b) => a.name.localeCompare(b.name) },
+};
+let listSort = SORTS[store('listSort')] ? store('listSort') : 'species';
+const LIST_LIMIT = 150;
+
+function listItems() {
+  const b = map.getBounds();
+  const items = [];
+  if (layerState.ebird) {
+    for (const h of hotspots) {
+      if (!b.contains([h.lat, h.lng])) continue;
+      const r = reviewFor(h.id);
+      items.push({ kind: 'hotspot', id: h.id, name: h.name, species: h.species, latestObsDt: h.latestObsDt, rating: r?.rating || 0, reviewed: Boolean(r), review: r });
+    }
+  }
+  if (layerState.spots) {
+    const ids = new Set(hotspots.map((h) => h.id));
+    for (const s of mySpots) {
+      if (!passesFilters(s) || !b.contains([s.lat, s.lng])) continue;
+      if (layerState.ebird && s.ebirdLocId && ids.has(s.ebirdLocId)) continue;
+      items.push({ kind: 'spot', id: s.id, name: s.name, species: null, latestObsDt: s.updatedAt, rating: s.rating || 0, reviewed: true, review: s });
+    }
+  }
+  return items.sort(SORTS[listSort].fn);
+}
+
+function listRowHtml(it) {
+  const r = it.review;
+  const meta = [];
+  if (it.kind === 'hotspot') meta.push(`${it.species ?? '?'} species`);
+  else meta.push('My spot');
+  if (it.kind === 'hotspot' && it.latestObsDt) meta.push(`last checklist ${escapeHtml(formatDate(it.latestObsDt))}`);
+  const extra = r ? [r.months.length ? monthsSummary(r.months) : '', r.light !== 'any' ? LIGHT_LABEL[r.light] : '', r.hide ? 'Hide' : ''].filter(Boolean) : [];
+  return `<button type="button" class="list-row${it.reviewed ? ' reviewed' : ''}${it.kind === 'hotspot' && viewed.has(it.id) && !it.reviewed ? ' viewed' : ''}" data-kind="${it.kind}" data-id="${escapeHtml(it.id)}">
+      <span class="lr-badge ${it.kind}">${it.kind === 'hotspot' ? (it.species ?? '?') : ICON.star}</span>
+      <span class="lr-text">
+        <span class="lr-title">${escapeHtml(it.name)}</span>
+        <span class="lr-sub">${meta.join(' · ')}</span>
+        ${r ? `<span class="lr-review">${starsHtml(r.rating)}${extra.length ? ` <span class="muted">${escapeHtml(extra.join(' · '))}</span>` : ''}</span>` : '<span class="lr-review muted small">Not reviewed yet</span>'}
+      </span>
+    </button>`;
+}
+
+function renderList() {
+  if (!listMode) return;
+  const items = listItems();
+  const reviewed = items.filter((i) => i.reviewed).length;
+  const shown = items.slice(0, LIST_LIMIT);
+  const scroll = panelBody.scrollTop;
+  const head = `
+    <h1>${items.length.toLocaleString('en-GB')} spot${items.length === 1 ? '' : 's'} in this area</h1>
+    <div class="kicker">${reviewed} reviewed · move or zoom the map to update</div>
+    <div class="list-tools"><label>Sort by <select id="list-sort">${Object.entries(SORTS).map(([k, v]) => `<option value="${k}"${k === listSort ? ' selected' : ''}>${v.label}</option>`).join('')}</select></label></div>`;
+  const body = items.length
+    ? `<div class="list">${shown.map(listRowHtml).join('')}</div>${items.length > LIST_LIMIT ? `<p class="small muted">Showing the first ${LIST_LIMIT}. Zoom in to narrow it down.</p>` : ''}`
+    : `<p class="muted">${hotspots.length || mySpots.length ? 'Nothing here. Zoom out or move the map.' : 'No hotspots loaded yet. Add your eBird API key in Settings.'}</p>`;
+  const container = panelBody.querySelector('#list-root');
+  if (container) { container.innerHTML = head + body; panelBody.scrollTop = scroll; }
+  else openPanel(`<div id="list-root">${head}${body}</div>`, { list: true });
+
+  panelBody.querySelector('#list-sort').addEventListener('change', (e) => { listSort = e.target.value; store('listSort', listSort); renderList(); });
+  panelBody.querySelectorAll('.list-row').forEach((row) => {
+    const { kind, id } = row.dataset;
+    row.addEventListener('click', () => (kind === 'hotspot' ? showHotspot(id, { fly: true, fromList: true }) : showSpot(id, { fly: true, fromList: true })));
+    if (kind === 'hotspot') {
+      row.addEventListener('mouseenter', () => highlightHotspot(id, true));
+      row.addEventListener('mouseleave', () => highlightHotspot(id, false));
+    }
+  });
+}
+
+function openList() {
+  listMode = true;
+  setSelected(null);
+  removeDraft();
+  openPanel('<div id="list-root"></div>', { list: true });
+  renderList();
+}
+let listTimer;
+map.on('moveend', () => {
+  if (!listMode) return;
+  clearTimeout(listTimer);
+  listTimer = setTimeout(renderList, 150);
+});
+$('#chip-list').addEventListener('click', () => (listMode ? closePanel() : openList()));
+
+// ---------- spot form ----------
+function removeDraft() {
+  if (draftMarker) { map.removeLayer(draftMarker); draftMarker = null; }
+}
+
+function openSpotForm(initial) {
+  exitAddMode();
+  map.closePopup();
+  const editing = Boolean(initial.id);
+  const data = {
+    id: initial.id,
+    name: initial.name || '',
+    species: [...(initial.species || [])],
+    months: [...(initial.months || [])],
+    light: initial.light || 'any',
+    hide: initial.hide === true,
+    access: initial.access || '',
+    rating: initial.rating || null,
+    lat: initial.lat,
+    lng: initial.lng,
+    ebirdLocId: initial.ebirdLocId || null,
+  };
+
+  openPanel(`
+    <form class="form" novalidate>
+      <h1>${data.ebirdLocId ? (editing ? 'Edit review' : 'Review this spot') : (editing ? 'Edit spot' : 'New photo spot')}</h1>
+      <label class="field"><span class="label">Name <span class="req">*</span></span>
+        <input name="name" maxlength="120" required value="${escapeHtml(data.name)}" placeholder="e.g. Loch Garten viewpoint"></label>
+
+      <div class="field"><span class="label">Species</span>
+        <div class="tag-input" id="species-box"><input id="species-input" placeholder="Type a species, press Enter" enterkeyhint="enter"></div>
+        <span class="hint">Separate several with commas.</span></div>
+
+      <div class="field"><span class="label">Best months</span>
+        <div class="seasons">${SEASONS.map((s, i) => `<button type="button" data-season="${i}">${s.name}</button>`).join('')}</div>
+        <div class="months">${MONTHS.map((m, i) => `<button type="button" data-month="${i + 1}" aria-pressed="false">${m}</button>`).join('')}</div></div>
+
+      <div class="field"><span class="label">Best light</span>
+        <div class="seg" id="light-seg">${spots.LIGHT_OPTIONS.map((l) => `<button type="button" data-light="${l}" aria-pressed="false">${{ morning: 'Morning', evening: 'Evening', both: 'Both', any: 'Any' }[l]}</button>`).join('')}</div></div>
+
+      <div class="field"><span class="label">Hide</span>
+        <div class="seg" id="hide-seg"><button type="button" data-hide="yes">Yes</button><button type="button" data-hide="no">No</button></div></div>
+
+      <label class="field"><span class="label">Access & parking notes</span>
+        <textarea name="access" maxlength="2000" placeholder="Where to park, paths, permits, tides…">${escapeHtml(data.access)}</textarea></label>
+
+      <div class="field"><span class="label">Rating</span>
+        <div class="rating-input" id="rating">${[1, 2, 3, 4, 5].map((n) => `<button type="button" data-rate="${n}" aria-label="${n} star${n > 1 ? 's' : ''}">★</button>`).join('')}<span class="rating-text"></span></div></div>
+
+      <div class="field"><span class="label">Location</span>
+        <span class="coords" id="form-coords"></span>
+        <span class="hint">Drag the blue pin on the map to adjust.</span></div>
+
+      <p class="error" id="form-error" hidden></p>
+      <div class="form-actions">
+        <button type="button" class="btn" data-act="cancel">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>`, { full: true });
+
+  const form = panelBody.querySelector('form');
+  const nameInput = form.querySelector('[name="name"]');
+  const accessInput = form.querySelector('[name="access"]');
+  if (initial.id) setSelected({ type: 'spot', id: initial.id }); else setSelected(null);
+
+  // Draft pin (hide the real marker while editing)
+  const realMarker = editing ? spotMarkers.get(data.id) : null;
+  if (realMarker) spotLayer.removeLayer(realMarker);
+  removeDraft();
+  draftMarker = L.marker([data.lat, data.lng], { icon: pinIcon(null, 'draft'), draggable: true, zIndexOffset: 2000, autoPan: true }).addTo(map);
+  const updateCoords = () => { $('#form-coords').textContent = fmtCoords(data.lat, data.lng); };
+  draftMarker.on('dragend', () => {
+    const p = draftMarker.getLatLng();
+    data.lat = p.lat; data.lng = p.lng;
+    updateCoords();
+  });
+  updateCoords();
+  onPanelClose = () => { removeDraft(); if (realMarker && layerState.spots) renderSpots(); };
+  if (!map.getBounds().pad(-0.1).contains([data.lat, data.lng])) focusOn(data.lat, data.lng, map.getZoom());
+
+  // Species tags
+  const box = $('#species-box');
+  const speciesInput = $('#species-input');
+  const renderTags = () => {
+    box.querySelectorAll('.tag').forEach((t) => t.remove());
+    data.species.forEach((sp, i) => {
+      const t = document.createElement('span');
+      t.className = 'tag';
+      t.innerHTML = `${escapeHtml(sp)}<button type="button" aria-label="Remove ${escapeHtml(sp)}">×</button>`;
+      t.querySelector('button').addEventListener('click', () => { data.species.splice(i, 1); renderTags(); });
+      box.insertBefore(t, speciesInput);
+    });
+  };
+  const addSpecies = () => {
+    speciesInput.value.split(',').map((x) => x.trim()).filter(Boolean).forEach((sp) => {
+      if (!data.species.some((e) => e.toLowerCase() === sp.toLowerCase())) data.species.push(sp.slice(0, 60));
+    });
+    speciesInput.value = '';
+    renderTags();
+  };
+  speciesInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ',') { e.preventDefault(); addSpecies(); }
+    if (e.key === 'Backspace' && !speciesInput.value && data.species.length) { data.species.pop(); renderTags(); }
+  });
+  speciesInput.addEventListener('blur', addSpecies);
+  box.addEventListener('click', (e) => { if (e.target === box) speciesInput.focus(); });
+  renderTags();
+
+  // Months & seasons
+  const renderMonths = () => {
+    form.querySelectorAll('[data-month]').forEach((b) => b.setAttribute('aria-pressed', String(data.months.includes(Number(b.dataset.month)))));
+    form.querySelectorAll('[data-season]').forEach((b) => b.classList.toggle('full', SEASONS[b.dataset.season].months.every((m) => data.months.includes(m))));
+  };
+  form.querySelectorAll('[data-month]').forEach((b) => b.addEventListener('click', () => {
+    const m = Number(b.dataset.month);
+    data.months = data.months.includes(m) ? data.months.filter((x) => x !== m) : [...data.months, m];
+    renderMonths();
+  }));
+  form.querySelectorAll('[data-season]').forEach((b) => b.addEventListener('click', () => {
+    const ms = SEASONS[b.dataset.season].months;
+    const all = ms.every((m) => data.months.includes(m));
+    data.months = all ? data.months.filter((m) => !ms.includes(m)) : [...new Set([...data.months, ...ms])];
+    renderMonths();
+  }));
+  renderMonths();
+
+  // Light, hide, rating
+  const renderSeg = () => {
+    form.querySelectorAll('[data-light]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.light === data.light)));
+    form.querySelectorAll('[data-hide]').forEach((b) => b.setAttribute('aria-pressed', String((b.dataset.hide === 'yes') === data.hide)));
+    form.querySelectorAll('[data-rate]').forEach((b) => b.classList.toggle('on', Number(b.dataset.rate) <= (data.rating || 0)));
+    form.querySelector('.rating-text').textContent = data.rating ? RATING_TEXT[data.rating] : 'Tap to rate';
+  };
+  form.querySelectorAll('[data-light]').forEach((b) => b.addEventListener('click', () => { data.light = b.dataset.light; renderSeg(); }));
+  form.querySelectorAll('[data-hide]').forEach((b) => b.addEventListener('click', () => { data.hide = b.dataset.hide === 'yes'; renderSeg(); }));
+  form.querySelectorAll('[data-rate]').forEach((b) => b.addEventListener('click', () => {
+    const n = Number(b.dataset.rate);
+    data.rating = data.rating === n ? null : n;
+    renderSeg();
+  }));
+  renderSeg();
+
+  form.querySelector('[data-act="cancel"]').addEventListener('click', () => {
+    if (editing) showSpot(data.id); else closePanel();
+  });
+
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    addSpecies();
+    data.name = nameInput.value.trim();
+    data.access = accessInput.value;
+    const err = $('#form-error');
+    if (!data.name) {
+      err.textContent = 'Give the spot a name.';
+      err.hidden = false;
+      nameInput.focus();
+      return;
+    }
+    try {
+      const saved = await spots.put(data);
+      onPanelClose = null;
+      removeDraft();
+      await reloadSpots();
+      if (!layerState.spots) setLayer('spots', true);
+      if (!passesFilters(saved)) toast('Saved. It\'s hidden by your current filters.');
+      else toast(saved.ebirdLocId ? 'Review saved' : (editing ? 'Spot updated' : 'Spot saved'));
+      showSpot(saved.id);
+    } catch (ex) {
+      console.error(ex);
+      err.textContent = ex.message || 'Couldn\'t save the spot.';
+      err.hidden = false;
+    }
+  });
+
+  if (!editing && !isPhone()) nameInput.focus();
+}
+
+// ---------- adding spots ----------
+let addMode = false;
+function enterAddMode() {
+  closePanel();
+  addMode = true;
+  document.body.classList.add('add-mode');
+  $('#add-banner').hidden = false;
+}
+function exitAddMode() {
+  addMode = false;
+  document.body.classList.remove('add-mode');
+  $('#add-banner').hidden = true;
+}
+$('#add-btn').addEventListener('click', enterAddMode);
+$('#add-cancel').addEventListener('click', exitAddMode);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape') return;
+  if (addMode) exitAddMode();
+  else if (!$('#search-results').hidden) hideResults();
+  else if ($('#drawer').classList.contains('open')) closeDrawer();
+  else if (panel.classList.contains('open')) closePanel();
+});
+
+map.on('click', (e) => {
+  if (addMode) { openSpotForm({ lat: e.latlng.lat, lng: e.latlng.lng }); return; }
+  hideResults();
+});
+
+// Right-click (desktop) / long-press (phone): small menu
+map.on('contextmenu', (e) => {
+  const { lat, lng } = e.latlng;
+  const el = document.createElement('div');
+  el.className = 'ctx-menu';
+  el.innerHTML = `<button type="button" class="btn primary">${ICON.plus}Add photo spot here</button>
+    <button type="button" class="btn">${ICON.copy}Copy coordinates</button>
+    <span class="coords">${fmtCoords(lat, lng)}</span>`;
+  const [addB, copyB] = el.querySelectorAll('button');
+  addB.addEventListener('click', () => openSpotForm({ lat, lng }));
+  copyB.addEventListener('click', async () => {
+    try { await navigator.clipboard.writeText(fmtCoords(lat, lng)); toast('Coordinates copied'); } catch { toast(fmtCoords(lat, lng)); }
+    map.closePopup();
+  });
+  L.popup({ closeButton: false, offset: [0, -4] }).setLatLng(e.latlng).setContent(el).openOn(map);
+});
+
+// ---------- locate ----------
+let meMarker = null; let meCircle = null;
+$('#locate-btn').addEventListener('click', () => {
+  if (!navigator.geolocation) { toast('Location isn\'t available on this device.'); return; }
+  $('#locate-btn').classList.add('active');
+  map.locate({ setView: false, enableHighAccuracy: true, timeout: 15000 });
+});
+map.on('locationfound', (e) => {
+  if (!meMarker) {
+    meMarker = L.marker(e.latlng, { icon: L.divIcon({ className: '', html: '<div class="me-dot"></div>', iconSize: [18, 18] }), interactive: false, zIndexOffset: 3000 }).addTo(map);
+    meCircle = L.circle(e.latlng, { radius: e.accuracy, color: '#1a73e8', weight: 1, fillOpacity: 0.1, interactive: false }).addTo(map);
+  } else {
+    meMarker.setLatLng(e.latlng);
+    meCircle.setLatLng(e.latlng).setRadius(e.accuracy);
+  }
+  map.flyTo(e.latlng, Math.max(map.getZoom(), 13), { duration: 0.8 });
+});
+map.on('locationerror', (e) => {
+  $('#locate-btn').classList.remove('active');
+  toast(e.code === 1 ? 'Location permission was denied.' : 'Couldn\'t find your location.');
+});
+
+// ---------- search ----------
+const searchInput = $('#search-input');
+const results = $('#search-results');
+let placeResults = [];
+let lastPlaceQuery = '';
+let lastNominatim = 0;
+
+function hideResults() { results.hidden = true; }
+
+function parseCoords(q) {
+  const m = q.trim().match(/^(-?\d{1,2}(?:\.\d+)?)\s*[, ]\s*(-?\d{1,3}(?:\.\d+)?)$/);
+  if (!m) return null;
+  const lat = Number(m[1]); const lng = Number(m[2]);
+  return Math.abs(lat) <= 90 && Math.abs(lng) <= 180 ? { lat, lng } : null;
+}
+
+function renderResults() {
+  const q = searchInput.value.trim().toLowerCase();
+  $('#search-clear').hidden = !q;
+  if (!q) { hideResults(); return; }
+  const mine = mySpots.filter((s) => s.name.toLowerCase().includes(q) || s.species.some((x) => x.toLowerCase().includes(q))).slice(0, 5);
+  const hs = hotspots.filter((h) => h.name.toLowerCase().includes(q)).slice(0, 6);
+  const coords = parseCoords(q);
+  const places = q === lastPlaceQuery ? placeResults : [];
+  let html = '';
+  if (coords) html += `<h3>Coordinates</h3><button type="button" class="result" data-kind="coords">${resIcon('', ICON.pin)}<span class="r-text"><span class="r-title">${fmtCoords(coords.lat, coords.lng)}</span></span></button>`;
+  if (mine.length) html += `<h3>My spots</h3>${mine.map((s) => `<button type="button" class="result" data-kind="spot" data-id="${escapeHtml(s.id)}">${resIcon('spot', ICON.star)}<span class="r-text"><span class="r-title">${escapeHtml(s.name)}</span><span class="r-sub">${escapeHtml(s.species.slice(0, 4).join(', ') || monthsSummary(s.months) || '')}</span></span></button>`).join('')}`;
+  if (hs.length) html += `<h3>eBird hotspots</h3>${hs.map((h) => `<button type="button" class="result" data-kind="hotspot" data-id="${escapeHtml(h.id)}">${resIcon('hotspot', ICON.bird)}<span class="r-text"><span class="r-title">${escapeHtml(h.name)}</span><span class="r-sub">${h.species ?? '?'} species</span></span></button>`).join('')}`;
+  if (places.length) html += `<h3>Places</h3>${places.map((p, i) => `<button type="button" class="result" data-kind="place" data-i="${i}">${resIcon('', ICON.pin)}<span class="r-text"><span class="r-title">${escapeHtml(p.name)}</span><span class="r-sub">${escapeHtml(p.detail)}</span></span></button>`).join('')}`;
+  if (q !== lastPlaceQuery && !coords) html += `<button type="button" class="result" data-kind="search-places">${resIcon('', ICON.search)}<span class="r-text"><span class="r-title">Search places for "${escapeHtml(searchInput.value.trim())}"</span><span class="r-sub">Press Enter</span></span></button>`;
+  else if (!html) html = '<div class="r-empty">No results</div>';
+  results.innerHTML = html;
+  results.hidden = false;
+}
+const resIcon = (cls, svg) => `<span class="r-icon ${cls}">${svg}</span>`;
+
+async function searchPlaces() {
+  const q = searchInput.value.trim();
+  if (q.length < 2 || parseCoords(q)) { renderResults(); return; }
+  // Nominatim policy: max 1 request/second, no autocomplete — only on submit.
+  const wait = 1100 - (Date.now() - lastNominatim);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  lastNominatim = Date.now();
+  const url = 'https://nominatim.openstreetmap.org/search?' + new URLSearchParams({
+    q, format: 'jsonv2', limit: '6', countrycodes: 'gb', viewbox: '-9.5,61.2,-0.5,54.5', bounded: '1', 'accept-language': 'en-GB',
+  });
+  try {
+    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+    if (!res.ok) throw new Error(String(res.status));
+    const data = await res.json();
+    placeResults = data.map((p) => {
+      const parts = String(p.display_name || '').split(', ');
+      return { name: p.name || parts[0], detail: parts.slice(1, 4).join(', '), lat: Number(p.lat), lng: Number(p.lon), bbox: p.boundingbox?.map(Number) };
+    });
+    lastPlaceQuery = q.toLowerCase();
+  } catch {
+    placeResults = [];
+    lastPlaceQuery = q.toLowerCase();
+    toast(navigator.onLine === false ? 'You\'re offline, so place search isn\'t available.' : 'Place search failed. Try again in a moment.');
+  }
+  renderResults();
+}
+
+searchInput.addEventListener('input', renderResults);
+searchInput.addEventListener('focus', () => { if (searchInput.value.trim()) renderResults(); });
+$('#search').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const q = searchInput.value.trim();
+  const coords = parseCoords(q);
+  if (coords) { goToPlace({ name: 'Dropped pin', lat: coords.lat, lng: coords.lng }); return; }
+  searchPlaces();
+});
+$('#search-clear').addEventListener('click', () => { searchInput.value = ''; renderResults(); searchInput.focus(); });
+results.addEventListener('click', (e) => {
+  const b = e.target.closest('.result');
+  if (!b) return;
+  const kind = b.dataset.kind;
+  if (kind === 'search-places') { searchPlaces(); return; }
+  hideResults();
+  searchInput.blur();
+  if (kind === 'spot') { if (!layerState.spots) setLayer('spots', true); showSpot(b.dataset.id, { fly: true }); }
+  if (kind === 'hotspot') {
+    if (!layerState.ebird) setLayer('ebird', true);
+    const h = hotspots.find((x) => x.id === b.dataset.id);
+    if (h) hotspotLayer.zoomToShowLayer(hotspotMarkers.get(h.id), () => showHotspot(h.id, { fly: true }));
+  }
+  if (kind === 'place') goToPlace(placeResults[Number(b.dataset.i)]);
+  if (kind === 'coords') { const c = parseCoords(searchInput.value); if (c) goToPlace({ name: 'Dropped pin', ...c }); }
+});
+document.addEventListener('click', (e) => { if (!e.target.closest('.search-wrap')) hideResults(); });
+
+function goToPlace(p) {
+  hideResults();
+  if (placeMarker) map.removeLayer(placeMarker);
+  const el = document.createElement('div');
+  el.className = 'ctx-menu';
+  el.innerHTML = `<strong>${escapeHtml(p.name)}</strong><button type="button" class="btn primary">${ICON.plus}Add photo spot here</button>`;
+  el.querySelector('button').addEventListener('click', () => openSpotForm({ name: p.name === 'Dropped pin' ? '' : p.name, lat: p.lat, lng: p.lng }));
+  placeMarker = L.marker([p.lat, p.lng], { icon: L.divIcon({ className: '', html: '<div class="place-pin"></div>', iconSize: [16, 16] }) })
+    .addTo(map).bindPopup(el, { closeButton: false, offset: [0, -6] });
+  if (p.bbox && p.bbox.length === 4 && p.bbox.every(Number.isFinite)) {
+    map.flyToBounds([[p.bbox[0], p.bbox[2]], [p.bbox[1], p.bbox[3]]], { maxZoom: 14, duration: 0.8 });
+  } else {
+    map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 13), { duration: 0.8 });
+  }
+  map.once('moveend', () => placeMarker?.openPopup());
+}
+
+// ---------- settings drawer ----------
+const drawer = $('#drawer');
+function openDrawer() {
+  drawer.classList.add('open');
+  drawer.setAttribute('aria-hidden', 'false');
+  $('#scrim').hidden = false;
+  const key = ebird.getKey();
+  $('#key-input').value = key;
+  $('#key-forget').hidden = !key;
+  updateHotspotStatus();
+}
+function closeDrawer() {
+  drawer.classList.remove('open');
+  drawer.setAttribute('aria-hidden', 'true');
+  $('#scrim').hidden = true;
+}
+$('#menu-btn').addEventListener('click', openDrawer);
+$('#drawer-close').addEventListener('click', closeDrawer);
+$('#scrim').addEventListener('click', closeDrawer);
+$('#app-version').textContent = APP_VERSION;
+
+$('#key-show').addEventListener('click', () => {
+  const input = $('#key-input');
+  input.type = input.type === 'password' ? 'text' : 'password';
+});
+$('#key-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const key = $('#key-input').value.trim();
+  if (!key) { toast('Paste your eBird API key first.'); return; }
+  ebird.setKey(key);
+  $('#key-forget').hidden = false;
+  await refreshHotspots({ announce: true });
+});
+$('#key-forget').addEventListener('click', () => {
+  ebird.setKey('');
+  $('#key-input').value = '';
+  $('#key-forget').hidden = true;
+  toast('Key removed from this device. Saved hotspots stay until you refresh.');
+});
+$('#hotspot-refresh').addEventListener('click', () => refreshHotspots({ announce: true }));
+
+let hotspotFetchedAt = null;
+function updateHotspotStatus(extra) {
+  const el = $('#hotspot-status');
+  if (extra) { el.textContent = extra; return; }
+  if (!hotspots.length) el.textContent = ebird.getKey() ? 'No hotspots loaded yet.' : 'Add your API key above to load hotspots.';
+  else el.textContent = `${hotspots.length.toLocaleString('en-GB')} hotspots · updated ${timeAgo(hotspotFetchedAt)}`;
+}
+
+let refreshing = null;
+function refreshHotspots({ announce = false } = {}) {
+  if (refreshing) return refreshing;
+  updateHotspotStatus('Updating from eBird…');
+  refreshing = (async () => {
+    try {
+      const fresh = await ebird.fetchHotspots();
+      hotspots = fresh.hotspots;
+      hotspotFetchedAt = fresh.fetchedAt;
+      renderHotspots();
+      renderSpots();
+      if (announce) toast(`Loaded ${hotspots.length.toLocaleString('en-GB')} eBird hotspots`);
+    } catch (err) {
+      if (err.kind === 'nokey') {
+        if (announce || !hotspots.length) toast(err.message, { label: 'Settings', run: openDrawer });
+      } else if (announce || !hotspots.length) {
+        toast(err.message, err.kind === 'badkey' ? { label: 'Settings', run: openDrawer } : { label: 'Retry', run: () => refreshHotspots({ announce: true }) });
+      }
+      console.warn('eBird:', err);
+    } finally {
+      refreshing = null;
+      updateHotspotStatus();
+    }
+  })();
+  return refreshing;
+}
+
+async function loadHotspots() {
+  const cached = await ebird.getCached();
+  if (cached?.hotspots?.length) {
+    hotspots = cached.hotspots;
+    hotspotFetchedAt = cached.fetchedAt;
+    renderHotspots();
+    renderSpots();
+  }
+  if (ebird.isStale(cached)) refreshHotspots();
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible') return;
+  if (ebird.isStale(hotspotFetchedAt ? { fetchedAt: hotspotFetchedAt } : null) && ebird.getKey()) refreshHotspots();
+  swRegistration?.update().catch(() => {});
+});
+
+// Export / import
+$('#export-btn').addEventListener('click', async () => {
+  try {
+    const data = await spots.exportAll();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `spots-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  } catch (err) {
+    console.error(err);
+    toast('Export failed.');
+  }
+});
+$('#import-btn').addEventListener('click', () => $('#import-file').click());
+$('#import-file').addEventListener('change', async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 5 * 1024 * 1024) throw new Error('That file is too big to be a spots export.');
+    const data = JSON.parse(await file.text());
+    const r = await spots.importMerge(data);
+    await reloadSpots();
+    const parts = [];
+    if (r.added) parts.push(`${r.added} added`);
+    if (r.updated) parts.push(`${r.updated} updated`);
+    if (r.deleted) parts.push(`${r.deleted} removed`);
+    if (r.unchanged) parts.push(`${r.unchanged} already up to date`);
+    if (r.invalid) parts.push(`${r.invalid} skipped (invalid)`);
+    toast(`Import done: ${parts.join(', ') || 'nothing to import'}.`);
+  } catch (err) {
+    toast(err instanceof SyntaxError ? 'That file isn\'t valid JSON.' : (err.message || 'Import failed.'));
+  }
+});
+
+// ---------- service worker (offline + updates) ----------
+let swRegistration = null;
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
+  navigator.serviceWorker.register('./sw.js').then((reg) => {
+    swRegistration = reg;
+    reg.update().catch(() => {});
+  }).catch((err) => console.warn('Service worker not registered:', err));
+  navigator.serviceWorker.addEventListener('message', (e) => {
+    if (e.data?.type === 'app-updated') $('#update-banner').hidden = false;
+  });
+}
+$('#update-reload').addEventListener('click', () => location.reload());
+
+// ---------- start ----------
+reloadSpots();
+loadHotspots();
+
+// Exposed for automated tests only.
+window.__birdmap = { map, spots, ebird, get hotspots() { return hotspots; }, get mySpots() { return mySpots; } };

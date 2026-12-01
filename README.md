@@ -1,0 +1,77 @@
+# Scotland Bird Map
+
+A Google-Maps-style map of bird photography spots across Scotland. It shows:
+
+- **eBird hotspots** for Scotland, loaded from the eBird API. Each one is shown as its own label pin, like houses on Rightmove, and can be reviewed individually.
+- **Your own photo spots**, with species, best months, best light, whether there's a hide, access and parking notes, and a 1–5 star rating.
+
+It's a website you can install like an app (a PWA). It runs entirely in your browser, works offline once installed,
+and picks up new versions automatically.
+
+## Privacy
+- **Your eBird API key** is typed into the app's Settings screen and stored only in that browser. It's never in this repository
+  and is only ever sent to eBird.
+- **Your spots** are stored in the browser on each device. Nothing is uploaded. Use **Export / Import** in Settings to
+  copy them between devices or to keep backups.
+
+## Getting started
+
+### 1. Get an eBird API key
+1. Sign in at [ebird.org](https://ebird.org) (it's a free Cornell Lab account).
+2. Go to [ebird.org/api/keygen](https://ebird.org/api/keygen) and request a key. It's shown straight away.
+
+### 2. Open the app
+Open **https://martanaven.github.io/scotland-bird-map/** (once GitHub Pages is switched on, see below).
+Tap **☰** (top left) → **eBird API key** → paste the key → **Save**. The hotspots load within a few seconds.
+
+### 3. Put it on your phone's home screen
+- **Android (Chrome):** open the address above → **⋮** menu → **Add to Home screen** (or **Install app**).
+- **iPhone (Safari):** open the address above → **Share** → **Add to Home Screen**.
+
+Then open it from the new icon and enter your API key once on that device too.
+
+## Using it
+| To… | Do this |
+|---|---|
+| Move / zoom | Drag; scroll wheel, pinch, double-click or the +/- buttons |
+| Add a spot | **Add spot** button, then tap the map. Or right-click (PC) / long-press (phone) → *Add photo spot here* |
+| Browse hotspots like Rightmove | Zoom in: each hotspot shows its species count. Teal = new, faded = viewed, gold ★ = reviewed by you |
+| See a list of what's in view | **List** chip (sort by species, your rating, recently birded or name) |
+| Review a hotspot | Tap it → **Review this spot** (rating, species, months, light, hide, access notes) |
+| Edit / move / delete | Tap your spot → **Edit** (drag the blue pin to move it) or **Delete** (can be undone) |
+| Search | Type to find your spots and hotspots instantly; press Enter to search place names |
+| Satellite view | The square button bottom-left |
+| Show only some spots | The **Filters** chip (rating, month, light, hide) |
+| Copy spots to another device | ☰ → **Export** on one device, **Import** on the other (it merges, newest version wins) |
+
+## Hosting on GitHub Pages
+1. Push this repository to GitHub.
+2. On GitHub: **Settings → Pages → Build and deployment → Source: Deploy from a branch**, branch `main`, folder `/ (root)` → **Save**.
+3. About a minute later the site is live at `https://<username>.github.io/<repo-name>/`.
+
+Every push to `main` goes live in about a minute. Installed apps notice the change the next time they open
+and show a "new version available" banner.
+
+## Running it locally (optional)
+Any static file server works, for example:
+```bash
+python3 -m http.server 8000
+```
+Then open http://localhost:8000.
+
+## How it's built
+Plain HTML, CSS and JavaScript (ES modules), with no build step. [Leaflet](https://leafletjs.com) 1.9.4 and
+Leaflet.markercluster 1.5.3 are copied into `vendor/` so the app works offline.
+
+| File | Purpose |
+|---|---|
+| `index.html`, `app.css`, `app.js` | Page, styling and interface |
+| `store.js` | Spot storage (IndexedDB). Every spot has an id, timestamps and deletion records, so syncing can be added later |
+| `ebird.js` | eBird hotspot loading, cached on the device for 24 h |
+| `sw.js` | Service worker: offline use, update checks, caching of map tiles you've viewed |
+| `manifest.webmanifest`, `icons/` | Home-screen app details |
+
+## Credits
+Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Satellite imagery © Esri, Maxar,
+Earthstar Geographics and the GIS user community. Place search by [Nominatim](https://nominatim.org). Hotspot data from
+[eBird](https://ebird.org), Cornell Lab of Ornithology.

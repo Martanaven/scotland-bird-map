@@ -1,0 +1,15 @@
+# Never commit secrets or personal data
+*.local.*
+.env
+.env.*
+config.json
+config.js
+spots*.json
+*.key
+
+# OS / editor clutter
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+node_modules/
