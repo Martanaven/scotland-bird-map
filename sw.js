@@ -16,7 +16,7 @@ const TILE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const TILE_HOSTS = ['tile.openstreetmap.org', 'server.arcgisonline.com'];
 const PHOTO_CACHE = 'photos-v1';
 const MAX_PHOTOS = 1500;
-const PHOTO_HOSTS = ['upload.wikimedia.org'];
+const PHOTO_HOSTS = ['upload.wikimedia.org', 'inaturalist-open-data.s3.amazonaws.com', 'static.inaturalist.org'];
 
 const SHELL = [
   './',
@@ -26,6 +26,9 @@ const SHELL = [
   'store.js',
   'ebird.js',
   'photos.js',
+  'inat.js',
+  'birdsearch.js',
+  'sitephotos.js',
   'manifest.webmanifest',
   'vendor/leaflet/leaflet.js',
   'vendor/leaflet/leaflet.css',

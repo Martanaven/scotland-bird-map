@@ -151,3 +151,36 @@ export async function getRecent(locId) {
   const birds = [...res.data].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
   return { fetchedAt: res.fetchedAt, stale: res.stale, birds };
 }
+
+// ---------- one species across Scotland ----------
+
+// Every species recorded in Scotland (for bird-name search). Cached 30 days.
+export async function getScotlandSpecies() {
+  const list = await cachedFetch('spp:' + REGION, 30 * 24 * 60 * 60 * 1000, async () => {
+    const codes = await apiGet(`product/spplist/${REGION}`);
+    return Array.isArray(codes) ? codes.map(String) : [];
+  });
+  const taxa = await getNames(list.data);
+  return list.data
+    .map((code) => ({ code, ...(taxa[code] || {}) }))
+    .filter((b) => b.cat === 'species' && b.com);
+}
+
+// Most recent sighting of a species at each location in Scotland, last 30 days.
+export async function getSpeciesRecent(code) {
+  const res = await cachedFetch('sprecent:' + code, RECENT_MAX_AGE, async () => {
+    const obs = await apiGet(`data/obs/${REGION}/recent/${encodeURIComponent(code)}?back=${RECENT_DAYS}&sppLocale=${LOCALE}&includeProvisional=true`);
+    return Array.isArray(obs) ? obs.map((o) => ({
+      source: 'ebird',
+      locId: o.locId || null,
+      place: o.locName || 'Unnamed location',
+      lat: Number(o.lat),
+      lng: Number(o.lng),
+      date: o.obsDt || null,
+      count: Number.isFinite(Number(o.howMany)) ? Number(o.howMany) : null,
+      private: o.locationPrivate === true,
+      subId: o.subId || null,
+    })).filter((o) => Number.isFinite(o.lat) && Number.isFinite(o.lng)) : [];
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
+}

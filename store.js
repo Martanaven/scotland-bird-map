@@ -12,7 +12,7 @@ export const SCHEMA_VERSION = 1;
 export const LIGHT_OPTIONS = ['morning', 'evening', 'both', 'any'];
 
 const DB_NAME = 'birdmap';
-const DB_VERSION = 1;
+const DB_VERSION = 2; // v2 adds the 'photos' store
 let dbPromise;
 
 function openDb() {
@@ -23,6 +23,10 @@ function openDb() {
         const db = req.result;
         if (!db.objectStoreNames.contains('spots')) db.createObjectStore('spots', { keyPath: 'id' });
         if (!db.objectStoreNames.contains('kv')) db.createObjectStore('kv');
+        if (!db.objectStoreNames.contains('photos')) {
+          const ps = db.createObjectStore('photos', { keyPath: 'id' });
+          ps.createIndex('site', 'site');
+        }
       };
       req.onsuccess = () => resolve(req.result);
       req.onerror = () => reject(req.error);
@@ -194,3 +198,17 @@ export async function importMerge(data) {
   }
   return result;
 }
+
+// ---------- my photos (stay on this device) ----------
+// { id, site: 'h:<locId>' | 's:<spotId>', image: Blob, thumb: Blob, width, height, takenAt, addedAt }
+
+export const photos = {
+  list: (site) => run('photos', 'readonly', (s) => s.index('site').getAll(site)),
+  add: async (rec) => {
+    const record = { id: randomId(), addedAt: new Date().toISOString(), ...rec };
+    await run('photos', 'readwrite', (s) => s.put(record));
+    return record;
+  },
+  remove: (id) => run('photos', 'readwrite', (s) => s.delete(id)),
+  count: () => run('photos', 'readonly', (s) => s.count()),
+};

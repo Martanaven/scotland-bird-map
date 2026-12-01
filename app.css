@@ -206,6 +206,81 @@ select:focus, .field input:focus, .field textarea:focus, .key-row input:focus { 
 .spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--primary); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
+/* Source labels */
+.src { display: inline-block; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: .02em; text-transform: uppercase; white-space: nowrap; vertical-align: 1px; }
+.src-ebird { background: #e0f2f1; color: #00695c; }
+.src-inat { background: #eef7d9; color: #4a7000; }
+@media (prefers-color-scheme: dark) { .src-ebird { background: #1d3b38; color: #7fd3c7; } .src-inat { background: #2f3b14; color: #b6dc66; } }
+.bird-body { flex: 1; min-width: 0; display: grid; gap: 4px; }
+.src-lines { display: grid; gap: 2px; }
+.src-line { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); text-decoration: none; }
+a.src-line:hover span:last-child { color: var(--primary); text-decoration: underline; }
+.photo-src { position: absolute; left: 2px; bottom: 2px; padding: 0 4px; border-radius: 3px; background: rgba(0,0,0,.6); color: #fff; font-size: 9px; font-weight: 700; }
+.warn { color: #b06000; }
+@media (prefers-color-scheme: dark) { .warn { color: #fdd663; } }
+.tiny { font-size: 10px; }
+.section-title { font-size: 16px; font-weight: 500; margin: 0 0 8px; }
+
+/* One bird's sightings */
+.bird-hero { display: flex; gap: 14px; align-items: center; margin-bottom: 4px; }
+.bird-hero h1 { margin: 0; }
+.bird-photo.big { width: 88px; height: 88px; border-radius: 12px; }
+.bird-photo.big img { opacity: 1; }
+.src-filter { display: inline-flex; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; margin-bottom: 8px; }
+.src-filter button { border: 0; background: var(--surface); padding: 6px 14px; font-size: 13px; border-left: 1px solid var(--line); }
+.src-filter button:first-child { border-left: 0; }
+.src-filter button[aria-pressed="true"] { background: var(--primary-soft); color: var(--primary); font-weight: 500; }
+.sighting { display: flex; align-items: center; gap: 12px; width: calc(100% + 40px); margin: 0 -20px; padding: 8px 20px; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; }
+.sighting:hover { background: var(--surface-2); }
+.s-photo { flex: none; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; background: var(--surface-2); display: grid; place-items: center; }
+.s-photo img { width: 100%; height: 100%; object-fit: cover; }
+.s-icon svg { width: 22px; height: 22px; }
+.s-icon.s-ebird { color: #00695c; background: #e0f2f1; }
+.s-icon.s-inat { color: #4a7000; background: #eef7d9; }
+.s-text { flex: 1; min-width: 0; display: grid; }
+.s-place { font-weight: 500; overflow-wrap: anywhere; }
+.s-sub { font-size: 12px; color: var(--muted); }
+.sight { width: 26px; height: 26px; border-radius: 50%; border: 3px solid #fff; box-shadow: 0 1px 4px rgba(0,0,0,.45); overflow: hidden; background: #00897b; }
+.sight-inat { background: #74ac00; }
+.sight img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sight.approx { border-style: dashed; opacity: .75; }
+.sight-pop { max-width: 240px; }
+.sight-pop-img { width: 100%; max-height: 160px; object-fit: cover; border-radius: 6px; display: block; }
+body.bird-mode .pill-anchor { opacity: .35; }
+body.bird-mode .hs-cluster { opacity: .35; }
+.r-icon.bird { background: #fef7e0; color: #b06000; }
+
+/* Photo strip (like Google Maps) */
+.photo-strip { margin: 10px -20px 4px; }
+.ps-row { display: flex; gap: 6px; overflow-x: auto; padding: 0 20px; scroll-snap-type: x proximity; scrollbar-width: thin; }
+.ps-tile { position: relative; flex: none; width: 128px; height: 128px; border-radius: 10px; overflow: hidden; border: 0; padding: 0; background: var(--surface-2); scroll-snap-align: start; }
+.ps-photo:first-of-type { width: 200px; }
+.ps-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .2s; }
+.ps-photo:hover img { transform: scale(1.04); }
+.ps-add { display: grid; place-content: center; justify-items: center; gap: 6px; cursor: pointer; color: var(--primary); font-weight: 500; font-size: 13px; border: 2px dashed var(--line); background: var(--surface); }
+.ps-add:hover { background: var(--primary-soft); }
+.ps-loading { display: grid; place-items: center; }
+.ps-src { position: absolute; left: 6px; bottom: 6px; padding: 1px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; color: #fff; background: rgba(0,0,0,.6); }
+.ps-src-mine { background: #1a73e8; }
+.ps-src-inat { background: #4a7000; }
+.ps-note { margin: 6px 20px 0; }
+
+.viewer { position: fixed; inset: 0; z-index: 2000; background: rgba(0,0,0,.92); display: grid; place-items: center; touch-action: pan-y; }
+.viewer figure { margin: 0; max-width: 96vw; max-height: 96vh; display: grid; gap: 10px; justify-items: center; }
+.viewer img { max-width: 96vw; max-height: calc(96vh - 110px); object-fit: contain; border-radius: 4px; }
+.viewer figcaption { color: #e8eaed; display: grid; gap: 4px; justify-items: center; text-align: center; padding: 0 16px; }
+.viewer .ps-src { position: static; }
+.v-meta { font-size: 12px; color: #bdc1c6; }
+.v-actions { display: flex; gap: 16px; align-items: center; font-size: 13px; }
+.v-actions a { color: #8ab4f8; }
+.v-delete { border: 0; background: none; color: #f28b82; padding: 0; }
+.v-count { color: #9aa0a6; }
+.v-close, .v-nav { position: absolute; border: 0; background: rgba(255,255,255,.12); color: #fff; border-radius: 50%; width: 44px; height: 44px; font-size: 28px; line-height: 1; display: grid; place-items: center; }
+.v-close { top: calc(12px + var(--safe-top)); right: 12px; }
+.v-prev { left: 12px; top: 50%; }
+.v-next { right: 12px; top: 50%; }
+.v-close:hover, .v-nav:hover { background: rgba(255,255,255,.25); }
+
 /* Form */
 .form { display: grid; gap: 16px; }
 .form h1 { margin-bottom: 0; }
@@ -434,6 +509,11 @@ body.add-mode .leaflet-container { cursor: crosshair; }
   .list { margin: 0 -18px; }
   .bird-tabs { margin: 0 -18px 10px; padding: 0 18px; }
   .bird-photo { width: 56px; height: 56px; }
+  .photo-strip { margin: 10px -18px 4px; }
+  .ps-row { padding: 0 18px; }
+  .ps-tile { width: 112px; height: 112px; }
+  .ps-photo:first-of-type { width: 168px; }
+  .sighting { width: calc(100% + 36px); margin: 0 -18px; padding: 8px 18px; }
   .list-row { padding: 12px 18px; }
   body.panel-open .basemap, body.panel-open .controls { visibility: hidden; }
   .toast { bottom: calc(100px + var(--safe-bottom)); }

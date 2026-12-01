@@ -1,0 +1,174 @@
+// inat.js — iNaturalist API (free, no key). Each observation has its own
+// location and, usually, a photo of that actual bird.
+//
+// iNaturalist blurs the location of threatened species ("obscured"). Those
+// are excluded from "near this hotspot" results, because the blurred point
+// may be many km away, and flagged as approximate elsewhere.
+
+import { kv } from './store.js';
+
+const API = 'https://api.inaturalist.org/v1/';
+const QUALITY = 'research,needs_id'; // leave out "casual" (captive, no date, etc.)
+const NEAR_TTL = 3 * 60 * 60 * 1000;
+const COUNTS_TTL = 7 * 24 * 60 * 60 * 1000;
+const SPECIES_TTL = 60 * 60 * 1000;
+export const NEAR_RADIUS_KM = 1.5;
+// Fallback if the "Scotland" place can't be looked up: a box around Scotland.
+const SCOTLAND_BBOX = { swlat: 54.63, swlng: -8.65, nelat: 60.86, nelng: -0.73 };
+
+export class InatError extends Error {}
+
+let lastCall = 0;
+async function apiGet(path, params) {
+  // iNaturalist asks for no more than about one request per second.
+  const wait = 1000 - (Date.now() - lastCall);
+  lastCall = Date.now() + Math.max(0, wait);
+  if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+  let res;
+  try {
+    res = await fetch(API + path + '?' + new URLSearchParams(params), { headers: { Accept: 'application/json' } });
+  } catch {
+    throw new InatError(navigator.onLine === false ? 'Offline: iNaturalist not available.' : 'Couldn\'t reach iNaturalist.');
+  }
+  if (!res.ok) throw new InatError(`iNaturalist returned an error (${res.status}).`);
+  return res.json();
+}
+
+async function cached(key, ttl, fetcher) {
+  const hit = await kv.get(key).catch(() => undefined);
+  if (hit && Date.now() - hit.fetchedAt < ttl) return hit;
+  try {
+    const fresh = { fetchedAt: Date.now(), data: await fetcher() };
+    await kv.set(key, fresh).catch(() => {});
+    return fresh;
+  } catch (err) {
+    if (hit) return { ...hit, stale: true };
+    throw err;
+  }
+}
+
+const daysAgo = (n) => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
+const speciesName = (t) => (t?.name || '').split(' ').slice(0, 2).join(' '); // subspecies -> species
+
+function photoOf(p) {
+  if (!p?.url || !p.license_code) return null; // only openly licensed photos
+  return {
+    thumb: p.url.replace(/\/square\./, '/small.'),
+    attribution: p.attribution || '',
+    license: p.license_code,
+  };
+}
+
+function tidyObs(o) {
+  const [lat, lng] = String(o.location || '').split(',').map(Number);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || !o.taxon) return null;
+  return {
+    source: 'inat',
+    id: o.id,
+    sci: speciesName(o.taxon),
+    com: o.taxon.preferred_common_name || '',
+    date: o.time_observed_at || o.observed_on || null,
+    place: o.place_guess || '',
+    lat,
+    lng,
+    obscured: Boolean(o.obscured || o.geoprivacy === 'obscured' || o.taxon_geoprivacy === 'obscured'),
+    accuracy: Number.isFinite(o.positional_accuracy) ? o.positional_accuracy : null,
+    user: o.user?.login || '',
+    url: o.uri || `https://www.inaturalist.org/observations/${o.id}`,
+    photo: photoOf(o.photos?.[0]),
+    grade: o.quality_grade,
+  };
+}
+
+// Bird observations within NEAR_RADIUS_KM of a point in the last `days` days.
+export async function recentNear(lat, lng, days = 30) {
+  const key = `inat:near:${lat.toFixed(4)},${lng.toFixed(4)}:${days}`;
+  const res = await cached(key, NEAR_TTL, async () => {
+    const data = await apiGet('observations', {
+      iconic_taxa: 'Aves', lat, lng, radius: NEAR_RADIUS_KM, d1: daysAgo(days),
+      quality_grade: QUALITY, order_by: 'observed_on', order: 'desc', per_page: 200,
+    });
+    return (data.results || []).map(tidyObs).filter((o) => o && !o.obscured && o.sci);
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
+}
+
+// All bird species ever seen within NEAR_RADIUS_KM, with counts.
+export async function speciesNear(lat, lng) {
+  const key = `inat:counts:${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const res = await cached(key, COUNTS_TTL, async () => {
+    const data = await apiGet('observations/species_counts', {
+      iconic_taxa: 'Aves', lat, lng, radius: NEAR_RADIUS_KM, quality_grade: QUALITY, per_page: 500,
+    });
+    return (data.results || []).filter((r) => r.taxon?.rank === 'species').map((r) => ({
+      source: 'inat',
+      sci: r.taxon.name,
+      com: r.taxon.preferred_common_name || r.taxon.name,
+      count: r.count,
+      photo: photoOf(r.taxon.default_photo ? { url: r.taxon.default_photo.square_url, ...r.taxon.default_photo } : null),
+    }));
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, species: res.data };
+}
+
+// ---------- species search across Scotland ----------
+
+async function scotlandFilter() {
+  const hit = await kv.get('inat:place:scotland').catch(() => undefined);
+  if (hit?.id) return { place_id: hit.id };
+  try {
+    const data = await apiGet('places/autocomplete', { q: 'Scotland', per_page: 10 });
+    const p = (data.results || []).find((r) => r.name === 'Scotland' && /GB|United Kingdom/i.test(r.display_name || ''))
+      || (data.results || []).find((r) => r.name === 'Scotland');
+    if (p?.id) {
+      await kv.set('inat:place:scotland', { id: p.id }).catch(() => {});
+      return { place_id: p.id };
+    }
+  } catch { /* fall through */ }
+  return SCOTLAND_BBOX;
+}
+
+async function taxonId(sci) {
+  const key = 'inat:taxon:' + sci.toLowerCase();
+  const hit = await kv.get(key).catch(() => undefined);
+  if (hit) return hit.id;
+  const data = await apiGet('taxa', { q: sci, rank: 'species', iconic_taxa: 'Aves', per_page: 5 });
+  const results = data.results || [];
+  const t = results.find((r) => r.name?.toLowerCase() === sci.toLowerCase()) || results[0];
+  if (!t) return null;
+  await kv.set(key, { id: t.id }).catch(() => {});
+  return t.id;
+}
+
+// Most recent observations of one species in Scotland (any date, newest first).
+export async function recentInScotland(sci) {
+  const res = await cached('inat:sp:' + sci.toLowerCase(), SPECIES_TTL, async () => {
+    const id = await taxonId(sci);
+    if (!id) return [];
+    const where = await scotlandFilter();
+    const data = await apiGet('observations', {
+      taxon_id: id, ...where, quality_grade: QUALITY, order_by: 'observed_on', order: 'desc', per_page: 60,
+    });
+    return (data.results || []).map(tidyObs).filter(Boolean);
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
+}
+
+// Bird photos taken within NEAR_RADIUS_KM (any date, newest first), openly licensed only.
+export async function photosNear(lat, lng) {
+  const key = `inat:photos:${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const res = await cached(key, 24 * 60 * 60 * 1000, async () => {
+    const data = await apiGet('observations', {
+      iconic_taxa: 'Aves', lat, lng, radius: NEAR_RADIUS_KM, photos: 'true',
+      photo_license: 'cc0,cc-by,cc-by-nc,cc-by-sa,cc-by-nc-sa,cc-by-nd,cc-by-nc-nd',
+      quality_grade: QUALITY, order_by: 'observed_on', order: 'desc', per_page: 30,
+    });
+    return (data.results || []).map((o) => {
+      const t = tidyObs(o);
+      if (!t || t.obscured || !t.photo) return null;
+      const full = o.photos[0].url.replace(/\/square\./, '/large.');
+      return { source: 'inat', thumb: t.photo.thumb, full, caption: t.com || t.sci, sub: t.sci, date: t.date, credit: t.photo.attribution, url: t.url };
+    }).filter(Boolean);
+  });
+  return res.data;
+}

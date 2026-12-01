@@ -37,7 +37,10 @@ Then open it from the new icon and enter your API key once on that device too.
 | Add a spot | **Add spot** button, then tap the map. Or right-click (PC) / long-press (phone) → *Add photo spot here* |
 | Browse hotspots like Rightmove | Zoom in: each hotspot shows its species count. Teal = new, faded = viewed, gold ★ = reviewed by you |
 | See a list of what's in view | **List** chip (sort by species, your rating, recently birded or name) |
-| See the birds at a hotspot | Tap it → **Birds here**: *Last 30 days* (latest sighting, count and date of each) or *All recorded* (every species, field-guide order, with a filter box). Photos come from Wikipedia |
+| See the birds at a hotspot | Tap it → **Birds here**: *Last 30 days* or *All recorded*, combining eBird and iNaturalist sightings within 1.5 km. Each bird is labelled with the source(s) it came from |
+| Find where a bird was seen recently | Type its name in the search bar (spelling doesn't need to be exact: "ospry" offers *Did you mean… Osprey*). Pick it to see recent sightings across Scotland from eBird and iNaturalist, listed and on the map |
+| See photos of a spot | The photo strip at the top of any hotspot or spot: your own photos, bird photos from iNaturalist taken nearby, and Wikimedia Commons photos of the place. Tap to view full screen |
+| Add your own photos | **Add photos** in the strip (camera or gallery). Stored only on that device, not included in Export |
 | Review a hotspot | Tap it → **Review this spot** (rating, species, months, light, hide, access notes) |
 | Edit / move / delete | Tap your spot → **Edit** (drag the blue pin to move it) or **Delete** (can be undone) |
 | Search | Type to find your spots and hotspots instantly; press Enter to search place names |
@@ -70,10 +73,13 @@ Leaflet.markercluster 1.5.3 are copied into `vendor/` so the app works offline.
 | `store.js` | Spot storage (IndexedDB). Every spot has an id, timestamps and deletion records, so syncing can be added later |
 | `ebird.js` | eBird API: hotspots (cached 24 h), species lists (7 days), recent sightings (3 h), British English names |
 | `photos.js` | Bird photos: each species' lead image from Wikipedia, looked up by scientific name and cached |
+| `inat.js` | iNaturalist API (no key): sightings near a spot, species counts, one species across Scotland, photos |
+| `birdsearch.js` | Forgiving bird-name search (spelling mistakes, Scottish names like "bonxie") |
+| `sitephotos.js` | Photo strip and full-screen viewer: your photos (IndexedDB), iNaturalist, Wikimedia Commons |
 | `sw.js` | Service worker: offline use, update checks, caching of map tiles you've viewed |
 | `manifest.webmanifest`, `icons/` | Home-screen app details |
 
 ## Credits
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Satellite imagery © Esri, Maxar,
-Earthstar Geographics and the GIS user community. Place search by [Nominatim](https://nominatim.org). Bird photos from [Wikipedia](https://en.wikipedia.org)/Wikimedia Commons under their individual licences (tap a photo to see its page). Hotspot data from
-[eBird](https://ebird.org), Cornell Lab of Ornithology.
+Earthstar Geographics and the GIS user community. Place search by [Nominatim](https://nominatim.org). Bird photos from [Wikipedia](https://en.wikipedia.org)/Wikimedia Commons under their individual licences (tap a photo to see its page). Hotspot and sighting data from
+[eBird](https://ebird.org), Cornell Lab of Ornithology, and [iNaturalist](https://www.inaturalist.org) (photos under their observers' licences). Place photos from [Wikimedia Commons](https://commons.wikimedia.org).

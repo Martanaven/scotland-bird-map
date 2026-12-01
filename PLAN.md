@@ -79,6 +79,19 @@ requires, because nothing private is in it.
 - Caching: species lists for 7 days, recent sightings for 3 hours, names indefinitely, photo addresses for 30 days. Photos you've viewed are kept offline.
 - When reviewing a hotspot, the species field suggests birds from that hotspot's list.
 
+## 3d. Bird search, iNaturalist and photos
+- **Bird search:** the search bar matches bird names from eBird's list of species recorded in Scotland (`/product/spplist/GB-SCT`).
+  It allows for spelling mistakes (edit distance plus word-by-word matching) and knows some Scottish names (bonxie, tystie, sea eagle…).
+  When nothing matches closely, the suggestions appear under **"Did you mean…"**.
+- **One bird's recent sightings:** eBird `/data/obs/GB-SCT/recent/{species}` (the latest sighting at each location in the last 30 days) plus
+  iNaturalist (the 60 latest observations in Scotland). Shown as a list and on the map, with a **source label on every sighting** and a filter for All / eBird / iNaturalist.
+  Hotspot pins are dimmed while this view is open.
+- **Hotspot bird list:** eBird and iNaturalist (within 1.5 km) are merged per species, and each row shows which source(s) it came from.
+  iNaturalist sightings with blurred locations (sensitive species) are left out near hotspots and marked "approx. location" elsewhere.
+- **Photo strip** (like Google Maps) on every hotspot and spot: your own photos (resized and stored in IndexedDB on the device, not exported),
+  openly licensed iNaturalist bird photos taken within 1.5 km, and geotagged Wikimedia Commons photos within 1 km. Each photo shows its source and credit,
+  and opens in a full-screen viewer.
+
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
 - Popup: name, number of species recorded, date of the latest observation, a link to the eBird hotspot page, and

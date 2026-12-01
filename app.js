@@ -2,6 +2,9 @@
 import * as spots from './store.js';
 import * as ebird from './ebird.js';
 import { getPhotos, wikiUrl } from './photos.js';
+import * as inat from './inat.js';
+import { BirdIndex } from './birdsearch.js';
+import { photoStripHtml, loadPhotoStrip } from './sitephotos.js';
 
 const APP_VERSION = '1.0.0';
 const SCOTLAND_CENTER = [57.0, -4.2];
@@ -159,6 +162,9 @@ let mySpots = [];
 const spotMarkers = new Map();
 let selected = null;           // { type: 'hotspot'|'spot', id }
 let listMode = false;          // panel is showing the list of what's in view
+let birdView = null;           // { bird, back } while browsing one bird's sightings
+let birdIndex = null;          // forgiving bird-name search
+const sightingsLayer = L.layerGroup();
 let draftMarker = null;
 let placeMarker = null;
 
@@ -289,7 +295,7 @@ function renderHotspots() {
       riseOnHover: true,
       zIndexOffset: review ? 500 : 0,
     });
-    m.on('click', () => showHotspot(h.id, { fromList: listMode }));
+    m.on('click', () => showHotspot(h.id, { back: currentBack() }));
     hotspotMarkers.set(h.id, m);
     return m;
   });
@@ -316,7 +322,7 @@ function renderSpots() {
     if (layerState.ebird && s.ebirdLocId && hotspotIds.has(s.ebirdLocId)) continue; // shown as a gold pill
     const isSel = selected?.type === 'spot' && selected.id === s.id;
     const m = L.marker([s.lat, s.lng], { icon: pinIcon(s.rating, isSel ? 'selected' : ''), title: s.name, riseOnHover: true, zIndexOffset: 1000 });
-    m.on('click', () => showSpot(s.id));
+    m.on('click', () => showSpot(s.id, { back: currentBack() }));
     spotMarkers.set(s.id, m);
     spotLayer.addLayer(m);
   }
@@ -377,6 +383,7 @@ function openPanel(html, { full = false, list = false } = {}) {
   document.body.classList.add('panel-open');
 }
 function closePanel() {
+  clearBirdView();
   listMode = false;
   $('#chip-list').setAttribute('aria-pressed', 'false');
   panel.classList.remove('open', 'full');
@@ -443,20 +450,36 @@ function reviewDetailsHtml(s) {
       <li>${ICON.hide}<div><span class="label">Hide</span><span class="value">${s.hide ? 'Yes' : 'No'}</span></div></li>
       <li>${ICON.car}<div><span class="label">Access & parking</span><span class="value">${s.access ? escapeHtml(s.access) : '<span class="muted">No notes</span>'}</span></div></li>`;
 }
-const backLinkHtml = (fromList) => (fromList ? `<button type="button" class="link-btn back-link" data-act="back">‹ Back to list</button>` : '');
-function bindBack() {
-  panelBody.querySelector('[data-act="back"]')?.addEventListener('click', openList);
+// "Back" link: to the list, or to a bird's sightings.
+const LIST_BACK = { label: 'Back to list', run: () => openList() };
+function resolveBack(opts) {
+  if (opts.back) return opts.back;
+  if (opts.fromList) return LIST_BACK;
+  return null;
 }
+const backLinkHtml = (back) => (back ? `<button type="button" class="link-btn back-link" data-act="back">‹ ${escapeHtml(back.label)}</button>` : '');
+function bindBack(back) {
+  if (back) panelBody.querySelector('[data-act="back"]')?.addEventListener('click', back.run);
+}
+// Where a click on a map pin should offer to go "back" to.
+const currentBack = () => (listMode ? LIST_BACK : birdView ? birdView.back : null);
+
+const SRC_LABEL = { ebird: 'eBird', inat: 'iNaturalist' };
+const srcBadge = (src) => `<span class="src src-${src}">${SRC_LABEL[src]}</span>`;
+const toTime = (d) => { const t = Date.parse(String(d || '').replace(' ', 'T')); return Number.isNaN(t) ? 0 : t; };
+const shortDate = (d) => (d ? formatDate(d).replace(/ \d{4}$/, '') : '');
 
 // ---------- hotspot view (with your review) ----------
-function showHotspot(id, { fly = false, fromList = false } = {}) {
+function showHotspot(id, opts = {}) {
   const h = hotspots.find((x) => x.id === id);
   if (!h) return;
+  const back = resolveBack(opts);
   const review = reviewFor(h.id);
   openPanel(`
-    ${backLinkHtml(fromList)}
+    ${backLinkHtml(back)}
     <h1>${escapeHtml(h.name)}</h1>
     <div class="kicker">eBird hotspot · ${h.species ?? '?'} species recorded</div>
+    ${photoStripHtml()}
     <div class="panel-actions">
       ${review
         ? `<button type="button" class="btn" data-act="edit">${ICON.edit}Edit review</button>`
@@ -475,50 +498,91 @@ function showHotspot(id, { fly = false, fromList = false } = {}) {
       <h2>Birds here</h2>
       <div class="bird-tabs" role="tablist">
         <button type="button" role="tab" data-tab="recent" aria-selected="${birdTab === 'recent'}">Last ${ebird.RECENT_DAYS} days</button>
-        <button type="button" role="tab" data-tab="all" aria-selected="${birdTab === 'all'}">All recorded${h.species ? ` (${h.species})` : ''}</button>
+        <button type="button" role="tab" data-tab="all" aria-selected="${birdTab === 'all'}">All recorded</button>
       </div>
       <input type="search" class="bird-filter" id="bird-filter" placeholder="Filter birds" aria-label="Filter birds" hidden>
       <div id="bird-list" class="bird-list"></div>
     </section>
     <ul class="info-list">
-      <li>${ICON.cal}<div><span class="label">Latest checklist</span><span class="value">${h.latestObsDt ? escapeHtml(formatDate(h.latestObsDt)) : 'None recorded'}</span></div></li>
+      <li>${ICON.cal}<div><span class="label">Latest eBird checklist</span><span class="value">${h.latestObsDt ? escapeHtml(formatDate(h.latestObsDt)) : 'None recorded'}</span></div></li>
       <li>${ICON.pin}<div><span class="label">Location</span><span class="value coords">${fmtCoords(h.lat, h.lng)}</span></div></li>
     </ul>`);
   setSelected({ type: 'hotspot', id });
+  loadPhotoStrip(panelBody, { site: 'h:' + h.id, lat: h.lat, lng: h.lng, name: h.name, stillHere: () => selected?.type === 'hotspot' && selected.id === h.id, toast });
   loadBirds(h);
-  bindBack();
+  bindBack(back);
   panelBody.querySelector('[data-act="save"]')?.addEventListener('click', () => openSpotForm({ name: h.name, lat: h.lat, lng: h.lng, ebirdLocId: h.id }));
   panelBody.querySelector('[data-act="edit"]')?.addEventListener('click', () => openSpotForm(review));
   panelBody.querySelector('[data-act="delete"]')?.addEventListener('click', () => deleteSpot(review));
-  if (fly) focusOn(h.lat, h.lng);
+  if (opts.fly) focusOn(h.lat, h.lng);
 }
 
-// ---------- birds at a hotspot ----------
+// ---------- birds at a hotspot (eBird + iNaturalist) ----------
 let birdTab = store('birdTab') === 'all' ? 'all' : 'recent';
 const birdCache = new Map(); // hotspot id -> { recent, all } for quick tab switching
 
-function birdRowHtml(b, kind) {
-  let meta = '';
-  if (kind === 'recent') {
-    const when = b.date ? formatDate(b.date).replace(/ \d{4}$/, '') : '';
-    meta = `<span class="bird-count">${b.count === null ? '✓' : `×${b.count}`}</span><span class="bird-date">${escapeHtml(when)}</span>`;
+// Merge per-species rows from both sources, matched by scientific name.
+function mergeBirds(ebirdRows, inatRows) {
+  const bySci = new Map();
+  const key = (sci, com) => (sci || com || '').toLowerCase();
+  for (const r of ebirdRows) {
+    bySci.set(key(r.sci, r.com), { code: r.code, com: r.com, sci: r.sci, order: r.order ?? 1e9, photo: null, sources: [{ src: 'ebird', count: r.count ?? null, n: null, date: r.date || null }] });
   }
-  return `<div class="bird" data-sci="${escapeHtml(b.sci)}" data-name="${escapeHtml((b.com + ' ' + b.sci).toLowerCase())}">
-      <a class="bird-photo" target="_blank" rel="noopener" aria-label="Photo of ${escapeHtml(b.com)} on Wikipedia">${ICON.bird}</a>
-      <a class="bird-text" href="https://ebird.org/species/${encodeURIComponent(b.code)}" target="_blank" rel="noopener">
-        <span class="bird-name">${escapeHtml(b.com)}</span><span class="bird-sci">${escapeHtml(b.sci)}</span>
-      </a>
-      ${meta ? `<span class="bird-meta">${meta}</span>` : ''}
+  for (const r of inatRows) {
+    const k = key(r.sci, r.com);
+    const row = bySci.get(k) || { code: null, com: r.com || r.sci, sci: r.sci, order: 1e9, photo: null, sources: [] };
+    row.sources.push({ src: 'inat', count: null, n: r.n, date: r.date || null, url: r.url || null });
+    if (r.photo && !row.photo) row.photo = { ...r.photo, url: r.url };
+    bySci.set(k, row);
+  }
+  const rows = [...bySci.values()];
+  rows.forEach((r) => { r.latest = Math.max(...r.sources.map((x) => toTime(x.date))); });
+  return rows;
+}
+
+function groupInatRecent(obs) {
+  const by = new Map();
+  for (const o of obs) {
+    const g = by.get(o.sci) || { sci: o.sci, com: o.com, n: 0, date: null, url: null, photo: null };
+    g.n++;
+    if (!g.date || toTime(o.date) > toTime(g.date)) { g.date = o.date; g.url = o.url; }
+    if (!g.photo && o.photo) g.photo = { ...o.photo, url: o.url };
+    by.set(o.sci, g);
+  }
+  return [...by.values()];
+}
+
+function sourceLineHtml(x, tab) {
+  let detail;
+  if (x.src === 'ebird') detail = tab === 'recent' ? `${x.count === null ? 'seen' : `×${x.count}`} · ${escapeHtml(shortDate(x.date))}` : 'recorded';
+  else if (tab === 'recent') detail = `${x.n} sighting${x.n === 1 ? '' : 's'} · ${escapeHtml(shortDate(x.date))}`;
+  else detail = `${x.n} sighting${x.n === 1 ? '' : 's'}`;
+  const inner = `${srcBadge(x.src)}<span>${detail}</span>`;
+  return x.url ? `<a class="src-line" href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${inner}</a>` : `<span class="src-line">${inner}</span>`;
+}
+
+function birdRowHtml(b, tab) {
+  const nameHref = b.code ? `https://ebird.org/species/${encodeURIComponent(b.code)}` : `https://www.inaturalist.org/taxa/search?q=${encodeURIComponent(b.sci || b.com)}`;
+  const own = b.photo; // iNaturalist photo taken here
+  return `<div class="bird" data-sci="${escapeHtml(b.sci)}" data-name="${escapeHtml((b.com + ' ' + b.sci).toLowerCase())}"${own ? ' data-own-photo' : ''}>
+      <a class="bird-photo${own ? ' loaded' : ''}" target="_blank" rel="noopener" ${own ? `href="${escapeHtml(own.url)}" title="${escapeHtml(own.attribution)} · iNaturalist"` : ''} aria-label="Photo of ${escapeHtml(b.com)}">${own ? `<img src="${escapeHtml(own.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">${'<span class="photo-src">iNat</span>'}` : ICON.bird}</a>
+      <div class="bird-body">
+        <a class="bird-text" href="${nameHref}" target="_blank" rel="noopener">
+          <span class="bird-name">${escapeHtml(b.com)}</span><span class="bird-sci">${escapeHtml(b.sci)}</span>
+        </a>
+        <div class="src-lines">${b.sources.map((x) => sourceLineHtml(x, tab)).join('')}</div>
+      </div>
     </div>`;
 }
 
 async function fillPhotos(listEl) {
-  const rows = [...listEl.querySelectorAll('.bird[data-sci]')];
+  const rows = [...listEl.querySelectorAll('.bird[data-sci]:not([data-own-photo])')];
+  if (!rows.length) return;
   const photos = await getPhotos(rows.map((r) => r.dataset.sci));
   for (const row of rows) {
     const p = photos[row.dataset.sci];
     const a = row.querySelector('.bird-photo');
-    if (p?.title) a.href = wikiUrl(p.title);
+    if (p?.title) { a.href = wikiUrl(p.title); a.title = 'Photo from Wikipedia'; }
     if (p?.thumb && !a.querySelector('img')) {
       const img = new Image();
       img.loading = 'lazy';
@@ -550,39 +614,60 @@ async function loadBirds(h) {
     listEl.querySelectorAll('.bird').forEach((r) => { r.hidden = Boolean(q) && !r.dataset.name.includes(q); });
   });
 
+  async function fetchTab(tab) {
+    const [e, i] = await Promise.allSettled(tab === 'recent'
+      ? [ebird.getRecent(h.id), inat.recentNear(h.lat, h.lng, ebird.RECENT_DAYS)]
+      : [ebird.getAllSpecies(h.id), inat.speciesNear(h.lat, h.lng)]);
+    const ebirdRows = e.status === 'fulfilled' ? e.value.birds : [];
+    let inatRows = [];
+    if (i.status === 'fulfilled') {
+      inatRows = tab === 'recent' ? groupInatRecent(i.value.obs) : i.value.species.map((x) => ({ sci: x.sci, com: x.com, n: x.count }));
+    }
+    const rows = mergeBirds(ebirdRows, inatRows);
+    rows.sort(tab === 'recent' ? (a, b) => b.latest - a.latest : (a, b) => a.order - b.order || a.com.localeCompare(b.com));
+    return {
+      rows,
+      ebirdError: e.status === 'rejected' ? e.reason : null,
+      inatError: i.status === 'rejected' ? i.reason : null,
+      stale: (e.value?.stale || i.value?.stale) || false,
+      shownAt: Date.now(),
+    };
+  }
+
   async function show() {
     const tab = birdTab;
     const memo = birdCache.get(h.id)?.[tab];
-    const cached = memo && Date.now() - memo.shownAt < 60 * 60 * 1000 ? memo : null;
-    if (!cached) listEl.innerHTML = '<div class="bird-loading"><span class="spinner"></span>Loading birds from eBird…</div>';
+    let res = memo && Date.now() - memo.shownAt < 60 * 60 * 1000 ? memo : null;
+    if (!res) listEl.innerHTML = '<div class="bird-loading"><span class="spinner"></span>Loading birds from eBird and iNaturalist…</div>';
     filterEl.hidden = true;
-    let res;
-    try {
-      res = cached || (tab === 'recent' ? await ebird.getRecent(h.id) : await ebird.getAllSpecies(h.id));
-      if (!cached) res = { ...res, shownAt: Date.now() };
-      birdCache.set(h.id, { ...birdCache.get(h.id), [tab]: res });
-    } catch (err) {
-      if (!stillHere() || birdTab !== tab) return;
-      listEl.innerHTML = `<p class="muted">${escapeHtml(err.message || 'Couldn\'t load birds.')}</p>`;
-      if (err.kind === 'nokey' || err.kind === 'badkey') {
+    if (!res) {
+      res = await fetchTab(tab);
+      if (!res.ebirdError && !res.inatError) birdCache.set(h.id, { ...birdCache.get(h.id), [tab]: res });
+    }
+    if (!stillHere() || birdTab !== tab) return;
+
+    const problems = [];
+    if (res.ebirdError) problems.push(`eBird: ${res.ebirdError.message}`);
+    if (res.inatError) problems.push(`iNaturalist: ${res.inatError.message}`);
+    const problemHtml = problems.length ? `<p class="small warn">${problems.map(escapeHtml).join('<br>')}</p>` : '';
+    const { rows } = res;
+    if (!rows.length) {
+      listEl.innerHTML = problemHtml + `<p class="muted">${tab === 'recent' ? `No sightings reported here in the last ${ebird.RECENT_DAYS} days. Try "All recorded".` : 'No species recorded here yet.'}</p>`;
+      if (res.ebirdError?.kind === 'nokey' || res.ebirdError?.kind === 'badkey') {
         listEl.insertAdjacentHTML('beforeend', '<button type="button" class="btn" data-open-settings>Open settings</button>');
         listEl.querySelector('[data-open-settings]').addEventListener('click', openDrawer);
       }
       return;
     }
-    if (!stillHere() || birdTab !== tab) return;
-    const { birds } = res;
-    if (!birds.length) {
-      listEl.innerHTML = `<p class="muted">${tab === 'recent' ? `No sightings reported here in the last ${ebird.RECENT_DAYS} days. Try "All recorded".` : 'No species recorded here yet.'}</p>`;
-      return;
-    }
+    const nE = rows.filter((r) => r.sources.some((x) => x.src === 'ebird')).length;
+    const nI = rows.filter((r) => r.sources.some((x) => x.src === 'inat')).length;
     const note = tab === 'recent'
-      ? `${birds.length} species reported in the last ${ebird.RECENT_DAYS} days · latest sighting of each`
-      : `${birds.length} species recorded on eBird, in field-guide order`;
-    listEl.innerHTML = `<p class="small muted bird-note">${note}${res.stale ? ' · offline copy' : ''}</p>`
-      + birds.map((b) => birdRowHtml(b, tab)).join('')
-      + '<p class="small muted bird-credit">Tap a photo for its Wikipedia page (photos and licences there). Tap a name for eBird\'s species page.</p>';
-    filterEl.hidden = birds.length < 15;
+      ? `${rows.length} species in the last ${ebird.RECENT_DAYS} days · ${nE} on eBird, ${nI} on iNaturalist (within ${inat.NEAR_RADIUS_KM} km) · newest first`
+      : `${rows.length} species · ${nE} on eBird, ${nI} on iNaturalist (within ${inat.NEAR_RADIUS_KM} km) · field-guide order`;
+    listEl.innerHTML = problemHtml + `<p class="small muted bird-note">${note}${res.stale ? ' · offline copy' : ''}</p>`
+      + rows.map((b) => birdRowHtml(b, tab)).join('')
+      + '<p class="small muted bird-credit">Labels show where each sighting came from. Photos marked "iNat" were taken here (tap for the observation); others are from Wikipedia.</p>';
+    filterEl.hidden = rows.length < 15;
     filterEl.value = '';
     fillPhotos(listEl).catch(() => {});
   }
@@ -590,14 +675,17 @@ async function loadBirds(h) {
 }
 
 // ---------- my own spot view ----------
-function showSpot(id, { fly = false, fromList = false } = {}) {
+function showSpot(id, opts = {}) {
   const s = mySpots.find((x) => x.id === id);
   if (!s) return;
-  if (s.ebirdLocId && hotspots.some((h) => h.id === s.ebirdLocId)) { showHotspot(s.ebirdLocId, { fly, fromList }); return; }
+  if (s.ebirdLocId && hotspots.some((h) => h.id === s.ebirdLocId)) { showHotspot(s.ebirdLocId, opts); return; }
+  const back = resolveBack(opts);
+  const fly = opts.fly;
   openPanel(`
-    ${backLinkHtml(fromList)}
+    ${backLinkHtml(back)}
     <h1>${escapeHtml(s.name)}</h1>
     <div class="kicker">${starsHtml(s.rating)}${s.rating ? ` <span class="muted">${RATING_TEXT[s.rating]}</span>` : ''} · My spot</div>
+    ${photoStripHtml()}
     <div class="panel-actions">
       <a class="btn primary" href="${directionsUrl(s.lat, s.lng)}" target="_blank" rel="noopener">${ICON.dir}Directions</a>
       <button type="button" class="btn" data-act="edit">${ICON.edit}Edit</button>
@@ -609,7 +697,8 @@ function showSpot(id, { fly = false, fromList = false } = {}) {
     </ul>
     <p class="small muted">Added ${escapeHtml(formatDate(s.createdAt))}${s.updatedAt !== s.createdAt ? ` · edited ${escapeHtml(formatDate(s.updatedAt))}` : ''}</p>`);
   setSelected({ type: 'spot', id });
-  bindBack();
+  loadPhotoStrip(panelBody, { site: 's:' + s.id, lat: s.lat, lng: s.lng, name: s.name, stillHere: () => selected?.type === 'spot' && selected.id === s.id, toast });
+  bindBack(back);
   panelBody.querySelector('[data-act="edit"]').addEventListener('click', () => openSpotForm(s));
   panelBody.querySelector('[data-act="delete"]').addEventListener('click', () => deleteSpot(s));
   if (fly) focusOn(s.lat, s.lng);
@@ -714,6 +803,7 @@ function renderList() {
 }
 
 function openList() {
+  clearBirdView();
   listMode = true;
   setSelected(null);
   removeDraft();
@@ -813,7 +903,7 @@ function openSpotForm(initial) {
   if (data.ebirdLocId) {
     const known = birdCache.get(data.ebirdLocId);
     const fill = (birds) => { $('#species-suggest').innerHTML = birds.map((b) => `<option value="${escapeHtml(b.com)}">`).join(''); };
-    if (known?.all) fill(known.all.birds);
+    if (known?.all?.rows) fill(known.all.rows);
     else ebird.getAllSpecies(data.ebirdLocId).then((r) => { if (document.body.contains($('#species-suggest'))) fill(r.birds); }).catch(() => {});
   }
   const box = $('#species-box');
@@ -1004,9 +1094,15 @@ function renderResults() {
   const coords = parseCoords(q);
   const places = q === lastPlaceQuery ? placeResults : [];
   let html = '';
+  const birdHits = birdIndex && !coords ? birdIndex.search(q, 4) : { matches: [] };
+  const birdHtml = birdHits.matches.length
+    ? `<h3>${birdHits.fuzzy ? 'Did you mean…' : 'Birds'}</h3>${birdHits.matches.map(({ bird }) => `<button type="button" class="result" data-kind="bird" data-code="${escapeHtml(bird.code)}">${resIcon('bird', ICON.bird)}<span class="r-text"><span class="r-title">${escapeHtml(bird.com)}</span><span class="r-sub"><i>${escapeHtml(bird.sci)}</i> · recent sightings</span></span></button>`).join('')}`
+    : '';
+  if (birdHtml && !birdHits.fuzzy) html += birdHtml;
   if (coords) html += `<h3>Coordinates</h3><button type="button" class="result" data-kind="coords">${resIcon('', ICON.pin)}<span class="r-text"><span class="r-title">${fmtCoords(coords.lat, coords.lng)}</span></span></button>`;
   if (mine.length) html += `<h3>My spots</h3>${mine.map((s) => `<button type="button" class="result" data-kind="spot" data-id="${escapeHtml(s.id)}">${resIcon('spot', ICON.star)}<span class="r-text"><span class="r-title">${escapeHtml(s.name)}</span><span class="r-sub">${escapeHtml(s.species.slice(0, 4).join(', ') || monthsSummary(s.months) || '')}</span></span></button>`).join('')}`;
   if (hs.length) html += `<h3>eBird hotspots</h3>${hs.map((h) => `<button type="button" class="result" data-kind="hotspot" data-id="${escapeHtml(h.id)}">${resIcon('hotspot', ICON.bird)}<span class="r-text"><span class="r-title">${escapeHtml(h.name)}</span><span class="r-sub">${h.species ?? '?'} species</span></span></button>`).join('')}`;
+  if (birdHtml && birdHits.fuzzy) html += birdHtml;
   if (places.length) html += `<h3>Places</h3>${places.map((p, i) => `<button type="button" class="result" data-kind="place" data-i="${i}">${resIcon('', ICON.pin)}<span class="r-text"><span class="r-title">${escapeHtml(p.name)}</span><span class="r-sub">${escapeHtml(p.detail)}</span></span></button>`).join('')}`;
   if (q !== lastPlaceQuery && !coords) html += `<button type="button" class="result" data-kind="search-places">${resIcon('', ICON.search)}<span class="r-text"><span class="r-title">Search places for "${escapeHtml(searchInput.value.trim())}"</span><span class="r-sub">Press Enter</span></span></button>`;
   else if (!html) html = '<div class="r-empty">No results</div>';
@@ -1049,6 +1145,8 @@ $('#search').addEventListener('submit', (e) => {
   const q = searchInput.value.trim();
   const coords = parseCoords(q);
   if (coords) { goToPlace({ name: 'Dropped pin', lat: coords.lat, lng: coords.lng }); return; }
+  const bird = birdIndex?.exact(q);
+  if (bird) { hideResults(); searchInput.blur(); showBird(bird); return; }
   searchPlaces();
 });
 $('#search-clear').addEventListener('click', () => { searchInput.value = ''; renderResults(); searchInput.focus(); });
@@ -1059,6 +1157,8 @@ results.addEventListener('click', (e) => {
   if (kind === 'search-places') { searchPlaces(); return; }
   hideResults();
   searchInput.blur();
+  if (kind === 'bird') { const bird = birdIndex?.birds.find((x) => x.code === b.dataset.code); if (bird) showBird(bird); return; }
+  clearBirdView();
   if (kind === 'spot') { if (!layerState.spots) setLayer('spots', true); showSpot(b.dataset.id, { fly: true }); }
   if (kind === 'hotspot') {
     if (!layerState.ebird) setLayer('ebird', true);
@@ -1085,6 +1185,145 @@ function goToPlace(p) {
     map.flyTo([p.lat, p.lng], Math.max(map.getZoom(), 13), { duration: 0.8 });
   }
   map.once('moveend', () => placeMarker?.openPopup());
+}
+
+// ---------- one bird: recent sightings across Scotland ----------
+async function loadBirdIndex() {
+  if (!ebird.getKey()) return;
+  try {
+    const birds = await ebird.getScotlandSpecies();
+    if (birds.length) birdIndex = new BirdIndex(birds);
+  } catch (err) {
+    console.warn('Bird name list not loaded:', err);
+  }
+}
+
+function clearBirdView() {
+  birdView = null;
+  sightingsLayer.clearLayers();
+  map.removeLayer(sightingsLayer);
+  document.body.classList.remove('bird-mode');
+}
+
+function sightingIcon(o) {
+  const cls = `sight sight-${o.source}${o.obscured ? ' approx' : ''}`;
+  const inner = o.source === 'inat' && o.photo ? `<img src="${escapeHtml(o.photo.thumb)}" alt="" referrerpolicy="no-referrer">` : '';
+  return L.divIcon({ className: '', html: `<div class="${cls}">${inner}</div>`, iconSize: [26, 26], iconAnchor: [13, 13] });
+}
+
+function sightingPopup(o, bird) {
+  const el = document.createElement('div');
+  el.className = 'ctx-menu sight-pop';
+  const hs = o.locId ? hotspots.find((h) => h.id === o.locId) : null;
+  const sub = [escapeHtml(formatDate(o.date))];
+  if (o.source === 'ebird') sub.push(o.count === null ? 'present' : `×${o.count}`);
+  if (o.source === 'inat' && o.user) sub.push('by ' + escapeHtml(o.user));
+  el.innerHTML = `
+    ${o.source === 'inat' && o.photo ? `<a href="${escapeHtml(o.url)}" target="_blank" rel="noopener"><img class="sight-pop-img" src="${escapeHtml(o.photo.thumb)}" alt="${escapeHtml(bird.com)}" referrerpolicy="no-referrer"></a><span class="tiny muted">${escapeHtml(o.photo.attribution)}</span>` : ''}
+    <div>${srcBadge(o.source)} <strong>${escapeHtml(o.place || (o.private ? 'Private location' : 'Unnamed location'))}</strong></div>
+    <span class="small muted">${sub.join(' · ')}${o.private ? ' · personal location' : ''}${o.obscured ? ' · location blurred by iNaturalist (sensitive species)' : ''}</span>
+    <div class="btn-row">
+      ${hs ? '<button type="button" class="btn primary" data-open-hotspot>Open hotspot</button>' : ''}
+      ${o.source === 'ebird' && o.subId ? `<a class="btn" href="https://ebird.org/checklist/${encodeURIComponent(o.subId)}" target="_blank" rel="noopener">Checklist</a>` : ''}
+      ${o.source === 'inat' ? `<a class="btn" href="${escapeHtml(o.url)}" target="_blank" rel="noopener">Observation</a>` : ''}
+    </div>`;
+  el.querySelector('[data-open-hotspot]')?.addEventListener('click', () => { map.closePopup(); showHotspot(hs.id, { back: birdView?.back, fly: true }); });
+  return el;
+}
+
+function sightingRowHtml(o, i) {
+  const photo = o.source === 'inat' && o.photo
+    ? `<span class="s-photo"><img src="${escapeHtml(o.photo.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>`
+    : `<span class="s-photo s-icon s-${o.source}">${o.source === 'ebird' ? ICON.bird : ICON.pin}</span>`;
+  const sub = [escapeHtml(formatDate(o.date))];
+  if (o.source === 'ebird') sub.push(o.count === null ? 'present' : `×${o.count}`);
+  if (o.source === 'inat' && o.user) sub.push(escapeHtml(o.user));
+  if (o.obscured) sub.push('approx. location');
+  if (o.private) sub.push('personal location');
+  return `<button type="button" class="sighting" data-i="${i}">
+      ${photo}
+      <span class="s-text"><span class="s-place">${escapeHtml(o.place || 'Unnamed location')}</span><span class="s-sub">${sub.join(' · ')}</span></span>
+      ${srcBadge(o.source)}
+    </button>`;
+}
+
+async function showBird(bird) {
+  clearBirdView();
+  const back = { label: `Back to ${bird.com}`, run: () => showBird(bird) };
+  openPanel(`
+    <div class="bird-hero">
+      <a class="bird-photo big" target="_blank" rel="noopener" data-hero>${ICON.bird}</a>
+      <div><h1>${escapeHtml(bird.com)}</h1><div class="kicker"><i>${escapeHtml(bird.sci)}</i></div></div>
+    </div>
+    <div class="panel-actions">
+      <a class="btn" href="https://ebird.org/species/${encodeURIComponent(bird.code)}" target="_blank" rel="noopener">${ICON.ext}eBird</a>
+      <a class="btn" href="https://www.inaturalist.org/taxa/search?q=${encodeURIComponent(bird.sci)}" target="_blank" rel="noopener">${ICON.ext}iNaturalist</a>
+    </div>
+    <h2 class="section-title">Recent sightings in Scotland</h2>
+    <div class="src-filter" role="group" aria-label="Show sightings from">
+      <button type="button" data-src="all" aria-pressed="true">All</button>
+      <button type="button" data-src="ebird" aria-pressed="false">eBird</button>
+      <button type="button" data-src="inat" aria-pressed="false">iNaturalist</button>
+    </div>
+    <div id="sightings"><div class="bird-loading"><span class="spinner"></span>Finding recent sightings…</div></div>`);
+  birdView = { bird, back };
+  document.body.classList.add('bird-mode');
+  sightingsLayer.addTo(map);
+
+  // Hero photo (Wikipedia)
+  getPhotos([bird.sci]).then((ph) => {
+    const p = ph[bird.sci];
+    const a = panelBody.querySelector('[data-hero]');
+    if (!a || !p) return;
+    if (p.title) a.href = wikiUrl(p.title);
+    if (p.thumb) { a.innerHTML = `<img src="${escapeHtml(p.thumb)}" alt="${escapeHtml(bird.com)}" crossorigin="anonymous">`; a.classList.add('loaded'); }
+  }).catch(() => {});
+
+  const [e, i] = await Promise.allSettled([ebird.getSpeciesRecent(bird.code), inat.recentInScotland(bird.sci)]);
+  if (birdView?.bird !== bird) return;
+  const all = [
+    ...(e.status === 'fulfilled' ? e.value.obs : []),
+    ...(i.status === 'fulfilled' ? i.value.obs : []),
+  ].sort((a, b) => toTime(b.date) - toTime(a.date));
+  const problems = [];
+  if (e.status === 'rejected') problems.push(`eBird: ${e.reason.message}`);
+  if (i.status === 'rejected') problems.push(`iNaturalist: ${i.reason.message}`);
+
+  // Map markers
+  const markers = all.map((o) => {
+    const m = L.marker([o.lat, o.lng], { icon: sightingIcon(o), zIndexOffset: 3000, riseOnHover: true, title: o.place });
+    m.bindPopup(() => sightingPopup(o, bird), { closeButton: false, maxWidth: 260 });
+    sightingsLayer.addLayer(m);
+    return m;
+  });
+
+  const box = $('#sightings');
+  let filter = 'all';
+  const render = () => {
+    const shown = all.map((o, idx) => [o, idx]).filter(([o]) => filter === 'all' || o.source === filter);
+    markers.forEach((m, idx) => { m.setOpacity(filter === 'all' || all[idx].source === filter ? 1 : 0.15); });
+    const nE = all.filter((o) => o.source === 'ebird').length;
+    const nI = all.length - nE;
+    box.innerHTML = (problems.length ? `<p class="small warn">${problems.map(escapeHtml).join('<br>')}</p>` : '')
+      + `<p class="small muted bird-note">${nE} eBird location${nE === 1 ? '' : 's'} (last ${ebird.RECENT_DAYS} days) · ${nI} iNaturalist observation${nI === 1 ? '' : 's'} (latest) · newest first</p>`
+      + (shown.length ? shown.slice(0, 120).map(([o, idx]) => sightingRowHtml(o, idx)).join('') : '<p class="muted">No recent sightings found.</p>');
+    box.querySelectorAll('.sighting').forEach((row) => row.addEventListener('click', () => {
+      const idx = Number(row.dataset.i);
+      const o = all[idx];
+      map.flyTo([o.lat, o.lng], Math.max(map.getZoom(), 12), { duration: 0.6 });
+      map.once('moveend', () => markers[idx].openPopup());
+    }));
+  };
+  panelBody.querySelectorAll('[data-src]').forEach((b) => b.addEventListener('click', () => {
+    filter = b.dataset.src;
+    panelBody.querySelectorAll('[data-src]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+    render();
+  }));
+  render();
+  if (all.length) {
+    const bounds = L.latLngBounds(all.map((o) => [o.lat, o.lng]));
+    map.flyToBounds(bounds, { maxZoom: 11, duration: 0.8, paddingTopLeft: isPhone() ? [20, 20] : [430, 40], paddingBottomRight: isPhone() ? [20, window.innerHeight * 0.5] : [40, 40] });
+  }
 }
 
 // ---------- settings drawer ----------
@@ -1119,6 +1358,7 @@ $('#key-form').addEventListener('submit', async (e) => {
   ebird.setKey(key);
   $('#key-forget').hidden = false;
   await refreshHotspots({ announce: true });
+  loadBirdIndex();
 });
 $('#key-forget').addEventListener('click', () => {
   ebird.setKey('');
@@ -1234,6 +1474,7 @@ $('#update-reload').addEventListener('click', () => location.reload());
 // ---------- start ----------
 reloadSpots();
 loadHotspots();
+loadBirdIndex();
 
 // Exposed for automated tests only.
-window.__birdmap = { map, spots, ebird, get hotspots() { return hotspots; }, get mySpots() { return mySpots; } };
+window.__birdmap = { map, spots, ebird, get hotspots() { return hotspots; }, get mySpots() { return mySpots; }, get birdIndex() { return birdIndex; } };
