@@ -32,6 +32,7 @@ const SHELL = [
   'birdinfo.js',
   'gbif.js',
   'nbn.js',
+  'area.js',
   'manifest.webmanifest',
   'vendor/leaflet/leaflet.js',
   'vendor/leaflet/leaflet.css',

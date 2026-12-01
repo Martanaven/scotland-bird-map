@@ -100,3 +100,32 @@ export async function recentInScotland(sci) {
   });
   return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
 }
+
+// ---------- an area (circle or boundary) ----------
+// Records less precise than ~750 m are left out, so a record that might lie
+// outside the area isn't counted as inside it.
+function areaParams(area) {
+  const where = area.type === 'circle'
+    ? { lat: area.center[0], lon: area.center[1], radius: area.radiusKm }
+    : { wkt: area.wkt };
+  return { ...where, fq: ['class:Aves', NOT_BLURRED, 'coordinateUncertaintyInMeters:[0 TO 750]'] };
+}
+
+export async function speciesInArea(area) {
+  const res = await cached(`nbn:area:counts:${area.key}`, COUNTS_TTL, async () => {
+    const data = await search({ ...areaParams(area), pageSize: 0, facets: 'species', flimit: -1 });
+    const f = (data.facetResults || []).find((x) => x.fieldName === 'species');
+    return (f?.fieldResult || []).filter((x) => x.label && x.label.includes(' ')).map((x) => ({ sci: x.label, count: x.count }));
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, species: res.data };
+}
+
+export async function recentInArea(area, days = null) {
+  const res = await cached(`nbn:area:recent:${area.key}:${days ?? 'all'}`, NEAR_TTL, async () => {
+    const p = areaParams(area);
+    if (days) p.fq = [...p.fq, `occurrence_date:[NOW-${days}DAYS TO *]`];
+    const data = await search({ ...p, pageSize: days ? 200 : 500, sort: 'occurrence_date', dir: 'desc' });
+    return (data.occurrences || []).map(tidy).filter(Boolean);
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
+}

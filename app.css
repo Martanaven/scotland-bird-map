@@ -48,7 +48,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; }
 a { color: var(--primary); }
 [hidden] { display: none !important; }
-svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+svg:not(.leaflet-zoom-animated) { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
 .card { background: var(--surface); box-shadow: var(--shadow); border-radius: var(--radius); }
 .muted { color: var(--muted); }
@@ -274,6 +274,14 @@ html.dark .sbar-tip { background: #e8eaed; color: #202124; }
 .season-axis { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; font-size: 11px; color: var(--muted); text-align: center; margin: 3px 0 6px; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .last-seen.archive { font-style: italic; }
+
+/* Birds in an area */
+.radius-seg { margin: 4px 0 12px; }
+.area-hotspots { margin: 0 0 12px; padding: 8px 12px; border-radius: 10px; background: var(--surface-2); }
+.area-hotspots summary { cursor: pointer; font-weight: 500; font-size: 13px; }
+.area-hotspots .tags { margin-top: 8px; }
+.tag-btn { border: 1px solid var(--line); background: var(--surface); cursor: pointer; }
+.tag-btn:hover { border-color: var(--primary); color: var(--primary); }
 
 /* Last-seen dates */
 .last-seen { color: var(--muted); }

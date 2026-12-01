@@ -131,6 +131,17 @@ requires, because nothing private is in it.
 - Shown as three cards (Adult male, Adult female, Juvenile) on the Identification tab and, smaller, in the ID notes inside a spot's bird
   list. Tapping a card opens the viewer with up to six photos and their credits. These are reference photos for the species, not photos from that spot.
 
+## 3j. Birds in an area (a town, a loch, or a circle)
+- Place search asks Nominatim for boundaries (`polygon_geojson`). Most Scottish towns/villages are only points in OpenStreetMap, so they
+  become a circle sized by place type (city 4 km, town 2 km, village 1 km, hamlet 500 m), adjustable 500 m–5 km. Lochs, parks, reserves
+  and council areas use their real boundary (simplified to ≤ 80 points). Long-press/right-click → "Birds within 1 km of here".
+- **Last 30 days:** eBird recent sightings around the centre (including personal locations), trimmed to the area, plus the recent lists
+  of up to 12 eBird hotspots inside it; iNaturalist (bounding box, trimmed); NBN (exact shape).
+- **All recorded:** species lists of eBird hotspots inside, iNaturalist's latest 400 observations (trimmed), and NBN's all-years species
+  list for the exact shape, with latest dates.
+- Accuracy: only records placed inside count. Blurred sensitive records and NBN records less precise than ~750 m are left out.
+- Fix found while building this: the icon rule `svg { width: 24px }` was shrinking Leaflet's vector layer (area outline, locate circle).
+
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
 - Popup: name, number of species recorded, date of the latest observation, a link to the eBird hotspot page, and

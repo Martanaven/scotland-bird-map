@@ -229,3 +229,26 @@ export async function sexAgePhotos(sci) {
   });
   return res.data;
 }
+
+// ---------- an area ----------
+// Latest bird observations in an area's bounding box (or circle), newest
+// first; the caller trims them to the exact area. days = null: no limit
+// (the most recent `pages` × 200 observations).
+export async function recentInArea(area, days = null, pages = 1) {
+  const res = await cached(`inat:area:${area.key}:${days ?? 'all'}:${pages}`, NEAR_TTL, async () => {
+    const where = area.type === 'circle'
+      ? { lat: area.center[0], lng: area.center[1], radius: area.radiusKm }
+      : { swlat: area.bbox[0], swlng: area.bbox[1], nelat: area.bbox[2], nelng: area.bbox[3] };
+    const out = [];
+    for (let page = 1; page <= pages; page++) {
+      const data = await apiGet('observations', {
+        iconic_taxa: 'Aves', ...where, ...(days ? { d1: daysAgo(days) } : {}),
+        quality_grade: QUALITY, order_by: 'observed_on', order: 'desc', per_page: 200, page,
+      });
+      out.push(...(data.results || []).map(tidyObs).filter((o) => o && !o.obscured && o.sci));
+      if ((data.results || []).length < 200) break;
+    }
+    return out;
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
+}

@@ -255,3 +255,19 @@ export async function lastSeenAtHotspot(locId, wanted, onUpdate = () => {}, canc
   onUpdate({ ...state });
   return state;
 }
+
+// ---------- an area ----------
+// Latest sighting of each species within distKm of a point, last 30 days
+// (includes observers' personal locations, not just hotspots).
+export async function getGeoRecent(lat, lng, distKm) {
+  const d = Math.min(50, Math.max(1, Math.ceil(distKm)));
+  const res = await cachedFetch(`geo:${lat.toFixed(3)},${lng.toFixed(3)}:${d}`, RECENT_MAX_AGE, async () => {
+    const obs = await apiGet(`data/obs/geo/recent?lat=${lat.toFixed(4)}&lng=${lng.toFixed(4)}&dist=${d}&back=${RECENT_DAYS}&sppLocale=${LOCALE}`);
+    return Array.isArray(obs) ? obs.map((o) => ({
+      code: String(o.speciesCode || ''), com: String(o.comName || ''), sci: String(o.sciName || ''),
+      date: o.obsDt || null, count: Number.isFinite(Number(o.howMany)) ? Number(o.howMany) : null,
+      lat: Number(o.lat), lng: Number(o.lng), locId: o.locId || null,
+    })).filter((o) => o.code && Number.isFinite(o.lat)) : [];
+  });
+  return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
+}
