@@ -129,21 +129,32 @@ async function scotlandFilter() {
   return SCOTLAND_BBOX;
 }
 
+// Scientific name -> iNaturalist taxon id, or null.
+// Only an exact match is accepted: iNaturalist's search also matches common
+// names in other languages, so "Bubo bubo" (Eurasian Eagle-Owl) would
+// otherwise return Great Crested Grebe ("búbos vöcsök" in Hungarian).
+// A match on a scientific synonym (iNaturalist using a newer name) counts.
 async function taxonId(sci) {
-  const key = 'inat:taxon:' + sci.toLowerCase();
+  const key = 'inat:taxon:v2:' + sci.toLowerCase();
   const hit = await kv.get(key).catch(() => undefined);
   if (hit) return hit.id;
-  const data = await apiGet('taxa', { q: sci, rank: 'species', iconic_taxa: 'Aves', per_page: 5 });
-  const results = data.results || [];
-  const t = results.find((r) => r.name?.toLowerCase() === sci.toLowerCase()) || results[0];
-  if (!t) return null;
-  await kv.set(key, { id: t.id }).catch(() => {});
-  return t.id;
+  const want = sci.toLowerCase();
+  const isMatch = (r) => r && r.rank === 'species' && (r.iconic_taxon_name === 'Aves' || r.iconic_taxon_name === undefined)
+    && (r.name?.toLowerCase() === want || r.matched_term?.toLowerCase() === want);
+  let t = null;
+  const auto = await apiGet('taxa/autocomplete', { q: sci, per_page: 10 });
+  t = (auto.results || []).find(isMatch) || null;
+  if (!t) {
+    const search = await apiGet('taxa', { q: sci, rank: 'species', iconic_taxa: 'Aves', per_page: 30 });
+    t = (search.results || []).find(isMatch) || null;
+  }
+  await kv.set(key, { id: t ? t.id : null }).catch(() => {});
+  return t ? t.id : null;
 }
 
 // Most recent observations of one species in Scotland (any date, newest first).
 export async function recentInScotland(sci) {
-  const res = await cached('inat:sp:' + sci.toLowerCase(), SPECIES_TTL, async () => {
+  const res = await cached('inat:sp:v2:' + sci.toLowerCase(), SPECIES_TTL, async () => {
     const id = await taxonId(sci);
     if (!id) return [];
     const where = await scotlandFilter();
@@ -213,7 +224,7 @@ async function annotated(taxon, attr, value) {
 
 // -> { male: [photo], female: [photo], juvenile: [photo] } (each up to PER_KIND)
 export async function sexAgePhotos(sci) {
-  const res = await cached('inat:sexage:' + sci.toLowerCase(), 30 * 24 * 60 * 60 * 1000, async () => {
+  const res = await cached('inat:sexage:v2:' + sci.toLowerCase(), 30 * 24 * 60 * 60 * 1000, async () => {
     const id = await taxonId(sci);
     if (!id) return { male: [], female: [], juvenile: [] };
     const ok = (o, wantJuvenile) => {
