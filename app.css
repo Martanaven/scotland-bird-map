@@ -249,6 +249,32 @@ body.bird-mode .pill { opacity: .35; }
 body.bird-mode .hs-cluster { opacity: .35; }
 .r-icon.bird { background: #fef7e0; color: #b06000; }
 
+/* NBN source */
+.src-nbn { background: #f3e8fd; color: #7627bb; }
+html.dark .src-nbn { background: #3b2a4d; color: #d7aefb; }
+.s-icon.s-nbn { color: #7627bb; background: #f3e8fd; }
+.sight-nbn { background: #8e24aa; }
+.heat-toggle { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); margin: 0 0 8px; }
+.heat-toggle input { accent-color: var(--primary); }
+
+/* Season chart: GBIF records in Scotland per month */
+:root { --season-bar: #1e8e3e; }
+html.dark { --season-bar: #4caf6a; }
+.season { margin: 4px 0 18px; }
+.season-chart { margin-top: 18px; display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; height: 96px; align-items: end; border-bottom: 1px solid var(--line); }
+.sbar { position: relative; height: 100%; display: flex; align-items: flex-end; justify-content: center; outline: none; cursor: default; }
+.sbar-fill { width: 70%; max-width: 18px; background: var(--season-bar); border-radius: 4px 4px 0 0; }
+.sbar:hover .sbar-fill, .sbar:focus-visible .sbar-fill { filter: brightness(1.15); }
+.sbar-peak { position: absolute; top: -2px; font-size: 10px; font-weight: 600; color: var(--text); transform: translateY(-100%); }
+.sbar-tip { display: none; position: absolute; bottom: calc(100% + 18px); left: 50%; transform: translateX(-50%); white-space: nowrap; padding: 4px 8px; border-radius: 4px; background: #202124; color: #fff; font-size: 12px; z-index: 5; pointer-events: none; }
+html.dark .sbar-tip { background: #e8eaed; color: #202124; }
+.sbar:hover .sbar-tip, .sbar:focus-visible .sbar-tip { display: block; }
+.sbar:first-child .sbar-tip { left: 0; transform: none; }
+.sbar:last-child .sbar-tip { left: auto; right: 0; transform: none; }
+.season-axis { display: grid; grid-template-columns: repeat(12, 1fr); gap: 2px; font-size: 11px; color: var(--muted); text-align: center; margin: 3px 0 6px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.last-seen.archive { font-style: italic; }
+
 /* Last-seen dates */
 .last-seen { color: var(--muted); }
 .last-seen.known { color: var(--text); font-weight: 500; }

@@ -30,6 +30,8 @@ const SHELL = [
   'birdsearch.js',
   'sitephotos.js',
   'birdinfo.js',
+  'gbif.js',
+  'nbn.js',
   'manifest.webmanifest',
   'vendor/leaflet/leaflet.js',
   'vendor/leaflet/leaflet.css',
@@ -66,6 +68,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(shell(event, url));
   } else if (TILE_HOSTS.includes(url.hostname)) {
     event.respondWith(image(req, TILE_CACHE, MAX_TILES));
+  } else if (url.hostname === 'api.gbif.org' && url.pathname.startsWith('/v2/map/')) {
+    event.respondWith(image(req, TILE_CACHE, MAX_TILES)); // heat-map tiles
   } else if (PHOTO_HOSTS.includes(url.hostname)) {
     event.respondWith(image(req, PHOTO_CACHE, MAX_PHOTOS));
   }

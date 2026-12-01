@@ -37,10 +37,11 @@ Then open it from the new icon and enter your API key once on that device too.
 | Add a spot | **Add spot** button, then tap the map. Or right-click (PC) / long-press (phone) → *Add photo spot here* |
 | Browse hotspots like Rightmove | Zoom in: each hotspot shows its species count. Teal = new, faded = viewed, gold ★ = reviewed by you |
 | See a list of what's in view | **List** chip (sort by species, your rating, recently birded or name) |
-| See the birds at a hotspot | Tap it → **Birds here**: *Last 30 days* or *All recorded*, combining eBird and iNaturalist sightings within 1.5 km. Each bird is labelled with the source(s) it came from, and in *All recorded* with when it was **last seen** there |
+| See the birds at a hotspot | Tap it → **Birds here**: *Last 30 days* or *All recorded*, combining eBird, iNaturalist and NBN Atlas records within 1.5 km. Each bird is labelled with the source(s) it came from, and in *All recorded* with when it was **last seen** there (older eBird dates come from eBird's archive on GBIF) |
 | Find where a bird was seen recently | Type its name in the search bar (spelling doesn't need to be exact: "ospry" offers *Did you mean… Osprey*). Pick it to see recent sightings across Scotland from eBird and iNaturalist, listed and on the map |
 | See bird photos from a spot | The photo strip at the top of any hotspot or spot: your own photos plus bird photos taken nearby from iNaturalist. Tap to view full screen |
 | Add your own photos | **Add photos** in the strip (camera or gallery). Stored only on that device, not included in Export |
+| See when a bird is around | Its **Identification** tab starts with a month-by-month chart of records in Scotland (GBIF), and its sightings view shows a heat map of where it's usually recorded |
 | Learn what to look for | In a hotspot's bird list each bird shows its length and wingspan; tap **ID notes** to expand plumage, juvenile, flight and similar-species notes in place. Or tap the bird's name → **Identification**: length, wingspan, weight, global status, and notes grouped as appearance, male vs female, juvenile & immature, seasonal plumage, in flight, similar species and voice (from Wikipedia) |
 | Review a hotspot | Tap it → **Review this spot** (rating, species, months, light, hide, access notes) |
 | Edit / move / delete | Tap your spot → **Edit** (drag the blue pin to move it) or **Delete** (can be undone) |
@@ -78,6 +79,8 @@ Leaflet.markercluster 1.5.3 are copied into `vendor/` so the app works offline.
 | `inat.js` | iNaturalist API (no key): sightings near a spot, species counts, one species across Scotland, photos |
 | `birdsearch.js` | Forgiving bird-name search (spelling mistakes, Scottish names like "bonxie") |
 | `birdinfo.js` | Identification notes: pulls size and plumage details from the species' Wikipedia article; IUCN status from Wikidata |
+| `gbif.js` | GBIF: records per month in Scotland, heat-map tiles, and eBird's archive per hotspot for older last-seen dates |
+| `nbn.js` | NBN Atlas: UK records near a spot and across Scotland; blurred sensitive records excluded near spots |
 | `sitephotos.js` | Bird photo strip and full-screen viewer: your photos (IndexedDB) and iNaturalist |
 | `sw.js` | Service worker: offline use, update checks, caching of map tiles you've viewed |
 | `manifest.webmanifest`, `icons/` | Home-screen app details |
@@ -85,4 +88,4 @@ Leaflet.markercluster 1.5.3 are copied into `vendor/` so the app works offline.
 ## Credits
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Satellite imagery © Esri, Maxar,
 Earthstar Geographics and the GIS user community. Place search by [Nominatim](https://nominatim.org). Bird photos from [Wikipedia](https://en.wikipedia.org)/Wikimedia Commons under their individual licences (tap a photo to see its page). Hotspot and sighting data from
-[eBird](https://ebird.org), Cornell Lab of Ornithology, and [iNaturalist](https://www.inaturalist.org) (photos under their observers' licences).
+[eBird](https://ebird.org), Cornell Lab of Ornithology, [iNaturalist](https://www.inaturalist.org) (photos under their observers' licences), [NBN Atlas](https://nbnatlas.org) (records under their datasets' licences) and [GBIF](https://www.gbif.org).

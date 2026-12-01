@@ -114,6 +114,16 @@ requires, because nothing private is in it.
   "not seen since <oldest checklist checked>" (or "not seen recently" when every available checklist was read).
 - The iNaturalist label shows the latest date among the 200 most recent bird observations within 1.5 km.
 
+## 3h. GBIF and NBN Atlas
+- **NBN Atlas** (`records-ws.nbnatlas.org`, no key): a third source in hotspot bird lists (species facet and latest records within 1.5 km,
+  with "last <date>"), and NBN records in a bird's Scotland sightings (`fq=state:Scotland`). Records NBN blurs for sensitive species
+  (`sensitive:generalised`) are excluded near spots and flagged "approx. location" elsewhere.
+- **GBIF** (`api.gbif.org`, no key):
+  - "When it's recorded in Scotland": a 12-month bar chart (`gadmGid=GBR.3_1`, month facet) with the busiest months and the year range.
+  - A heat map of all records of the species (`/v2/map/occurrence/density`, orangeHeat) while a bird's sightings are shown; it can be turned off.
+  - Older "last seen" dates: GBIF holds eBird's yearly archive (dataset EOD) tagged with the hotspot ID (`locality=L…`), so species not
+    found in the recent checklists get a year and month from there (up to 40 per spot, cached 30 days).
+
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
 - Popup: name, number of species recorded, date of the latest observation, a link to the eBird hotspot page, and
