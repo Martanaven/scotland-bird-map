@@ -124,6 +124,13 @@ requires, because nothing private is in it.
   - Older "last seen" dates: GBIF holds eBird's yearly archive (dataset EOD) tagged with the hotspot ID (`locality=L…`), so species not
     found in the recent checklists get a year and month from there (up to 40 per spot, cached 30 days).
 
+## 3i. Male / female / juvenile photos (per species, in the ID notes)
+- iNaturalist observers tag photos with **Sex** (term 9: female 10, male 11) and **Life Stage** (term 1: adult 2, juvenile 8). For each species
+  the app asks for the most-liked, research-grade, openly licensed photos with each tag (three requests, cached 30 days).
+- Photos tagged as dead (17|19), eggs (1|7) or nests/construction (22|35) are skipped, as are male/female photos tagged juvenile.
+- Shown as three cards (Adult male, Adult female, Juvenile) on the Identification tab and, smaller, in the ID notes inside a spot's bird
+  list. Tapping a card opens the viewer with up to six photos and their credits. These are reference photos for the species, not photos from that spot.
+
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
 - Popup: name, number of species recorded, date of the latest observation, a link to the eBird hotspot page, and

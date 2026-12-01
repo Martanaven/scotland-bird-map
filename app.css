@@ -298,6 +298,32 @@ html.dark .sbar-tip { background: #e8eaed; color: #202124; }
 .facts.compact .fact svg { display: none; }
 .facts.compact .fact-value { font-size: 13px; }
 
+/* Male / female / juvenile photos */
+.sexage { margin: 0 0 16px; }
+.sexage-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.sa-card { display: grid; gap: 4px; align-content: start; min-width: 0; }
+.sa-main { position: relative; display: block; padding: 0; border: 0; border-radius: 10px; overflow: hidden; aspect-ratio: 4 / 5; background: var(--surface-2); cursor: zoom-in; border-bottom: 4px solid var(--sa-colour); }
+.sa-main img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform .2s; }
+.sa-main:hover img { transform: scale(1.04); }
+.sa-main .sa-label { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 5px; background: linear-gradient(transparent, rgba(0,0,0,.72)); color: #fff; }
+.sa-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.sa-count { position: absolute; top: 5px; right: 5px; padding: 0 6px; border-radius: 9px; background: rgba(0,0,0,.6); color: #fff; font-size: 11px; font-weight: 600; }
+.sa-more { display: grid; grid-template-columns: repeat(3, 1fr); gap: 3px; }
+.sa-thumb { padding: 0; border: 0; border-radius: 5px; overflow: hidden; aspect-ratio: 1; background: var(--surface-2); cursor: zoom-in; }
+.sa-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.sa-empty, .sa-loading { aspect-ratio: 4 / 5; border-radius: 10px; background: var(--surface-2); padding: 8px; align-content: space-between; border-bottom: 4px solid var(--sa-colour); }
+.sa-empty .sa-label, .sa-loading .sa-label { color: var(--muted); }
+.sa-loading { animation: blink 1.4s infinite; }
+.sa-none { font-size: 12px; color: var(--muted); }
+.sa-male { --sa-colour: #1a73e8; }
+.sa-female { --sa-colour: #e52592; }
+.sa-juvenile { --sa-colour: #fbbc04; }
+.sa-credit { margin: 6px 0 0; }
+.sexage.compact { margin: 0 0 10px; }
+.sexage.compact .sa-main, .sexage.compact .sa-empty, .sexage.compact .sa-loading { aspect-ratio: 1; }
+.sexage.compact .sa-label { font-size: 10px; }
+.sexage.compact .sa-credit { font-size: 11px; }
+
 /* Identification notes */
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 12px 0 16px; }
 .fact { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }

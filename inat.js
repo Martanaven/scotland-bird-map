@@ -173,3 +173,59 @@ export async function photosNear(lat, lng) {
   });
   return res.data;
 }
+
+// ---------- what males, females and juveniles look like ----------
+// Uses iNaturalist's annotations (observers tag photos with Sex and Life
+// Stage). Most-liked, openly licensed photos first. Photos tagged as dead,
+// as eggs, or as a nest/construction are skipped. Cached 30 days per species.
+
+const TERM = { lifeStage: 1, adult: 2, egg: 7, juvenile: 8, sex: 9, female: 10, male: 11, alive: 17, dead: 19, evidence: 22, construction: 35 };
+const OPEN_LICENCES = 'cc0,cc-by,cc-by-nc,cc-by-sa,cc-by-nc-sa,cc-by-nd,cc-by-nc-nd';
+const PER_KIND = 6;
+
+function annotationsOf(o) {
+  const set = new Set();
+  for (const a of o.annotations || []) if ((a.vote_score ?? 0) >= 0) set.add(`${a.controlled_attribute_id}|${a.controlled_value_id}`);
+  return set;
+}
+const has = (set, attr, val) => set.has(`${attr}|${val}`);
+
+function toPhoto(o) {
+  const p = o.photos?.[0];
+  if (!p?.url || !p.license_code) return null;
+  return {
+    source: 'inat',
+    thumb: p.url.replace(/\/square\./, '/medium.'),
+    full: p.url.replace(/\/square\./, '/large.'),
+    credit: p.attribution || '',
+    url: o.uri || `https://www.inaturalist.org/observations/${o.id}`,
+    date: o.observed_on || null,
+  };
+}
+
+async function annotated(taxon, attr, value) {
+  const data = await apiGet('observations', {
+    taxon_id: taxon, term_id: attr, term_value_id: value, photos: 'true', photo_license: OPEN_LICENCES,
+    quality_grade: 'research', order_by: 'votes', per_page: 20,
+  });
+  return data.results || [];
+}
+
+// -> { male: [photo], female: [photo], juvenile: [photo] } (each up to PER_KIND)
+export async function sexAgePhotos(sci) {
+  const res = await cached('inat:sexage:' + sci.toLowerCase(), 30 * 24 * 60 * 60 * 1000, async () => {
+    const id = await taxonId(sci);
+    if (!id) return { male: [], female: [], juvenile: [] };
+    const ok = (o, wantJuvenile) => {
+      const a = annotationsOf(o);
+      if (has(a, TERM.alive, TERM.dead) || has(a, TERM.lifeStage, TERM.egg) || has(a, TERM.evidence, TERM.construction)) return false;
+      return wantJuvenile ? has(a, TERM.lifeStage, TERM.juvenile) : !has(a, TERM.lifeStage, TERM.juvenile);
+    };
+    const pick = (list, wantJuvenile) => list.filter((o) => ok(o, wantJuvenile)).map(toPhoto).filter(Boolean).slice(0, PER_KIND);
+    const male = pick(await annotated(id, TERM.sex, TERM.male), false);
+    const female = pick(await annotated(id, TERM.sex, TERM.female), false);
+    const juvenile = pick(await annotated(id, TERM.lifeStage, TERM.juvenile), true);
+    return { male, female, juvenile };
+  });
+  return res.data;
+}

@@ -6,7 +6,7 @@ import * as inat from './inat.js';
 import * as gbif from './gbif.js';
 import * as nbn from './nbn.js';
 import { BirdIndex } from './birdsearch.js';
-import { photoStripHtml, loadPhotoStrip } from './sitephotos.js';
+import { photoStripHtml, loadPhotoStrip, openViewer } from './sitephotos.js';
 import { getBirdInfo, GROUPS as ID_GROUPS } from './birdinfo.js';
 
 const APP_VERSION = '1.0.0';
@@ -751,7 +751,8 @@ function wireIdNotes(listEl) {
       box.innerHTML = '<div class="bird-loading"><span class="spinner"></span>Loading…</div>';
       const info = await loadRow(row);
       box.dataset.filled = '1';
-      box.innerHTML = info?.title ? idNotesHtml(info, { compact: true }) : '<p class="muted small">No identification notes found for this species.</p>';
+      box.innerHTML = info?.title ? idNotesHtml(info, { compact: true, sci: row.dataset.sci }) : `<div class="sexage compact" data-sexage="${escapeHtml(row.dataset.sci)}"></div><p class="muted small">No identification notes found for this species.</p>`;
+      fillSexAge(box, row.querySelector('.bird-name')?.textContent || row.dataset.sci);
     });
   });
 }
@@ -1476,11 +1477,55 @@ async function loadBirdAbout(bird, title) {
   if (birdView?.bird !== bird || !document.body.contains(box)) return;
   if (!info.title) { box.innerHTML = '<p class="muted">No Wikipedia article found for this species.</p>'; return; }
 
-  box.innerHTML = idNotesHtml(info);
+  box.innerHTML = idNotesHtml(info, { sci: bird.sci });
+  fillSexAge(box, bird.com);
+}
+
+// Male / female / juvenile reference photos (iNaturalist annotations).
+const SEXAGE_KINDS = [
+  { key: 'male', label: 'Adult male' },
+  { key: 'female', label: 'Adult female' },
+  { key: 'juvenile', label: 'Juvenile' },
+];
+async function fillSexAge(root, com) {
+  const box = root.querySelector('[data-sexage]');
+  if (!box) return;
+  const sci = box.dataset.sexage;
+  const compact = box.classList.contains('compact');
+  box.innerHTML = `${compact ? '' : '<h2 class="section-title">What males, females and juveniles look like</h2>'}<div class="sexage-row">${SEXAGE_KINDS.map((k) => `<div class="sa-card sa-${k.key} sa-loading"><span class="sa-label">${k.label}</span></div>`).join('')}</div>`;
+  let photos;
+  try {
+    photos = await inat.sexAgePhotos(sci);
+  } catch {
+    box.innerHTML = compact ? '' : '<p class="muted small">Couldn\'t load male/female/juvenile photos from iNaturalist.</p>';
+    return;
+  }
+  if (!document.body.contains(box)) return;
+  if (!SEXAGE_KINDS.some((k) => photos[k.key]?.length)) { box.innerHTML = ''; return; }
+  const card = (k) => {
+    const list = photos[k.key] || [];
+    if (!list.length) return `<div class="sa-card sa-${k.key} sa-empty"><span class="sa-label">${k.label}</span><span class="sa-none">No tagged photos yet</span></div>`;
+    const more = compact ? '' : `<div class="sa-more">${list.slice(1, 4).map((p, i) => `<button type="button" class="sa-thumb" data-kind="${k.key}" data-i="${i + 1}" aria-label="${k.label} photo ${i + 2}"><img src="${escapeHtml(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer"></button>`).join('')}</div>`;
+    return `<div class="sa-card sa-${k.key}">
+        <button type="button" class="sa-main" data-kind="${k.key}" data-i="0" aria-label="${k.label}: view photos">
+          <img src="${escapeHtml(list[0].thumb)}" alt="${escapeHtml(`${k.label} ${com}`)}" loading="lazy" referrerpolicy="no-referrer">
+          <span class="sa-label">${k.label}</span>
+          ${list.length > 1 ? `<span class="sa-count">${list.length}</span>` : ''}
+        </button>${more}
+      </div>`;
+  };
+  box.innerHTML = `${compact ? '' : '<h2 class="section-title">What males, females and juveniles look like</h2>'}
+    <div class="sexage-row">${SEXAGE_KINDS.map(card).join('')}</div>
+    <p class="small muted sa-credit">Photos from iNaturalist, tagged by observers as male, female or juvenile${compact ? '' : ' (tap for more, with credits)'}. Tags can occasionally be wrong.</p>`;
+  box.querySelectorAll('[data-kind]').forEach((b) => b.addEventListener('click', () => {
+    const k = SEXAGE_KINDS.find((x) => x.key === b.dataset.kind);
+    const items = photos[k.key].map((p) => ({ ...p, caption: `${k.label} · ${com}` }));
+    openViewer(items, Number(b.dataset.i));
+  }));
 }
 
 // Identification notes as HTML. compact = shorter version for inside bird lists.
-function idNotesHtml(info, { compact = false } = {}) {
+function idNotesHtml(info, { compact = false, sci = '' } = {}) {
   const facts = [
     ['length', 'Length', info.facts.length],
     ['wingspan', 'Wingspan', info.facts.wingspan],
@@ -1494,8 +1539,11 @@ function idNotesHtml(info, { compact = false } = {}) {
   const groupsHtml = ID_GROUPS.map((g) => group(g.key, g.label, info.groups[g.key])).join('');
   const voice = compact ? '' : group('voice', 'Voice', info.voice);
   const nothing = !general && !groupsHtml && !voice;
+  const sexAge = sci ? `<div class="sexage${compact ? ' compact' : ''}" data-sexage="${escapeHtml(sci)}"></div>` : '';
   return `
+    ${compact ? sexAge : ''}
     ${factHtml ? `<div class="facts${compact ? ' compact' : ''}">${factHtml}</div>` : ''}
+    ${compact ? '' : sexAge}
     ${compact ? '' : '<h2 class="section-title">What to look for</h2>'}
     ${nothing ? `<div class="id-group"><p>${info.lead.map(escapeHtml).join(' ')}</p><p class="muted small">The Wikipedia article has no separate description section for this species.</p></div>` : general + groupsHtml + voice}
     <p class="small muted id-credit">From the Wikipedia article <a href="${wikiUrl(info.title)}" target="_blank" rel="noopener">${escapeHtml(info.title)}</a> (text CC BY-SA), picked out automatically${compact ? '' : ', so check the article for full detail'}.${info.status ? ' Status: IUCN via Wikidata.' : ''}</p>`;

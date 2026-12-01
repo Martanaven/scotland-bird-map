@@ -42,6 +42,7 @@ Then open it from the new icon and enter your API key once on that device too.
 | See bird photos from a spot | The photo strip at the top of any hotspot or spot: your own photos plus bird photos taken nearby from iNaturalist. Tap to view full screen |
 | Add your own photos | **Add photos** in the strip (camera or gallery). Stored only on that device, not included in Export |
 | See when a bird is around | Its **Identification** tab starts with a month-by-month chart of records in Scotland (GBIF), and its sightings view shows a heat map of where it's usually recorded |
+| See what males, females and juveniles look like | In the ID notes (bird page or a spot's list): three photo cards, **Adult male · Adult female · Juvenile**, from iNaturalist photos that observers tagged that way. Tap a card for more photos with credits |
 | Learn what to look for | In a hotspot's bird list each bird shows its length and wingspan; tap **ID notes** to expand plumage, juvenile, flight and similar-species notes in place. Or tap the bird's name → **Identification**: length, wingspan, weight, global status, and notes grouped as appearance, male vs female, juvenile & immature, seasonal plumage, in flight, similar species and voice (from Wikipedia) |
 | Review a hotspot | Tap it → **Review this spot** (rating, species, months, light, hide, access notes) |
 | Edit / move / delete | Tap your spot → **Edit** (drag the blue pin to move it) or **Delete** (can be undone) |

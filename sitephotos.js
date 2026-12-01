@@ -146,7 +146,7 @@ export async function loadPhotoStrip(root, { site, lat, lng, name, stillHere, to
 
 // ---------- full-screen viewer ----------
 
-function openViewer(items, start, { onDelete } = {}) {
+export function openViewer(items, start, { onDelete } = {}) {
   let idx = start;
   const el = document.createElement('div');
   el.className = 'viewer';
