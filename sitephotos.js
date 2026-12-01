@@ -1,19 +1,16 @@
-// sitephotos.js — Google-Maps-style photo strip for a hotspot or spot.
-// Three sources, each labelled:
+// sitephotos.js — Google-Maps-style strip of bird photos for a hotspot or spot.
+// Two sources, each labelled:
 //   - "You": photos you add, resized and stored only on this device
 //   - "iNaturalist": bird photos taken within 1.5 km (openly licensed)
-//   - "Wikimedia": geotagged photos of the place from Wikimedia Commons
 
-import { photos as myPhotos, kv } from './store.js';
+import { photos as myPhotos } from './store.js';
 import * as inat from './inat.js';
 
 const MAX_SIDE = 2000;
 const THUMB_SIDE = 480;
-const COMMONS_RADIUS_M = 1000;
-const SRC = { mine: 'You', inat: 'iNaturalist', commons: 'Wikimedia' };
+const SRC = { mine: 'You', inat: 'iNaturalist' };
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const stripTags = (html) => { const d = document.createElement('div'); d.innerHTML = String(html || ''); return (d.textContent || '').trim(); };
 const fmtDate = (d) => { const t = new Date(String(d || '').replace(' ', 'T')); return Number.isNaN(t.getTime()) ? '' : t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }); };
 
 let objectUrls = [];
@@ -35,39 +32,6 @@ export function photoStripHtml() {
 }
 
 // ---------- fetching ----------
-
-async function commonsNear(lat, lng) {
-  const key = `commons:${lat.toFixed(4)},${lng.toFixed(4)}`;
-  const hit = await kv.get(key).catch(() => undefined);
-  if (hit && Date.now() - hit.fetchedAt < 7 * 864e5) return hit.data;
-  const url = 'https://commons.wikimedia.org/w/api.php?' + new URLSearchParams({
-    action: 'query', format: 'json', formatversion: '2', origin: '*',
-    generator: 'geosearch', ggscoord: `${lat}|${lng}`, ggsradius: String(COMMONS_RADIUS_M), ggsnamespace: '6', ggslimit: '20',
-    prop: 'imageinfo', iiprop: 'url|mime|extmetadata', iiurlwidth: '1000',
-    iiextmetadatafilter: 'Artist|LicenseShortName|ObjectName|DateTimeOriginal',
-  });
-  const res = await fetch(url);
-  if (!res.ok) throw new Error('Wikimedia Commons ' + res.status);
-  const data = await res.json();
-  const items = (data.query?.pages || []).map((p) => {
-    const ii = p.imageinfo?.[0];
-    if (!ii || !/^image\/(jpeg|png|webp)$/.test(ii.mime || '') || !ii.thumburl) return null;
-    const m = ii.extmetadata || {};
-    const artist = stripTags(m.Artist?.value);
-    const lic = stripTags(m.LicenseShortName?.value);
-    return {
-      source: 'commons',
-      thumb: ii.thumburl,
-      full: ii.thumburl,
-      caption: stripTags(m.ObjectName?.value) || p.title.replace(/^File:/, '').replace(/\.[a-z]+$/i, ''),
-      date: stripTags(m.DateTimeOriginal?.value) || null,
-      credit: [artist, lic].filter(Boolean).join(' · '),
-      url: ii.descriptionurl,
-    };
-  }).filter(Boolean);
-  await kv.set(key, { fetchedAt: Date.now(), data: items }).catch(() => {});
-  return items;
-}
 
 async function resize(file, maxSide) {
   let source;
@@ -105,7 +69,7 @@ export async function loadPhotoStrip(root, { site, lat, lng, name, stillHere, to
   const problems = [];
 
   const tileHtml = (it, i) => `<button type="button" class="ps-tile ps-photo" data-i="${i}" aria-label="${esc(it.caption || 'Photo')} (${SRC[it.source]})">
-      <img src="${esc(it.thumb)}" alt="" loading="lazy" ${it.source === 'commons' ? 'crossorigin="anonymous"' : ''} referrerpolicy="no-referrer">
+      <img src="${esc(it.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">
       <span class="ps-src ps-src-${it.source}">${SRC[it.source]}</span>
     </button>`;
 
@@ -116,7 +80,7 @@ export async function loadPhotoStrip(root, { site, lat, lng, name, stillHere, to
     row.querySelectorAll('.ps-photo').forEach((b) => b.addEventListener('click', () => openViewer(items, Number(b.dataset.i), { onDelete: removeMine })));
     const counts = Object.keys(SRC).map((k) => [k, items.filter((x) => x.source === k).length]).filter(([, n]) => n);
     note.innerHTML = [
-      counts.length ? counts.map(([k, n]) => `${n} from ${SRC[k]}`).join(' · ') : (remote === null ? '' : 'No photos yet. Add your own!'),
+      counts.length ? counts.map(([k, n]) => `${n} from ${SRC[k]}`).join(' · ') : (remote === null ? '' : 'No bird photos from here yet. Add your own!'),
       problems.length ? `<span class="warn">${problems.map(esc).join(' · ')}</span>` : '',
     ].filter(Boolean).join('<br>');
   }
@@ -169,11 +133,13 @@ export async function loadPhotoStrip(root, { site, lat, lng, name, stillHere, to
     toast?.(added === files.length ? `Added ${added} photo${added === 1 ? '' : 's'}` : `Added ${added} of ${files.length} photos (some couldn't be read)`);
   });
 
-  // Community photos
-  const [i, c] = await Promise.allSettled([inat.photosNear(lat, lng), commonsNear(lat, lng)]);
-  if (i.status === 'rejected') problems.push('iNaturalist photos unavailable');
-  if (c.status === 'rejected') problems.push('Wikimedia photos unavailable');
-  remote = [...(i.value || []), ...(c.value || [])];
+  // Bird photos taken nearby (iNaturalist)
+  try {
+    remote = await inat.photosNear(lat, lng);
+  } catch {
+    remote = [];
+    problems.push('iNaturalist photos unavailable');
+  }
   items = [...items.filter((x) => x.source === 'mine'), ...remote];
   render();
 }
@@ -210,7 +176,7 @@ function openViewer(items, start, { onDelete } = {}) {
       <button type="button" class="v-close" aria-label="Close">×</button>
       ${items.length > 1 ? '<button type="button" class="v-nav v-prev" aria-label="Previous">‹</button><button type="button" class="v-nav v-next" aria-label="Next">›</button>' : ''}
       <figure>
-        <img src="${esc(it.full)}" alt="${esc(it.caption || '')}" ${it.source === 'commons' ? 'crossorigin="anonymous"' : ''} referrerpolicy="no-referrer">
+        <img src="${esc(it.full)}" alt="${esc(it.caption || '')}" referrerpolicy="no-referrer">
         <figcaption>
           <span class="ps-src ps-src-${it.source}">${SRC[it.source]}</span>
           <strong>${esc(it.caption || '')}</strong>${it.sub ? ` <i>${esc(it.sub)}</i>` : ''}

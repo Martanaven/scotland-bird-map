@@ -39,13 +39,14 @@ Then open it from the new icon and enter your API key once on that device too.
 | See a list of what's in view | **List** chip (sort by species, your rating, recently birded or name) |
 | See the birds at a hotspot | Tap it → **Birds here**: *Last 30 days* or *All recorded*, combining eBird and iNaturalist sightings within 1.5 km. Each bird is labelled with the source(s) it came from |
 | Find where a bird was seen recently | Type its name in the search bar (spelling doesn't need to be exact: "ospry" offers *Did you mean… Osprey*). Pick it to see recent sightings across Scotland from eBird and iNaturalist, listed and on the map |
-| See photos of a spot | The photo strip at the top of any hotspot or spot: your own photos, bird photos from iNaturalist taken nearby, and Wikimedia Commons photos of the place. Tap to view full screen |
+| See bird photos from a spot | The photo strip at the top of any hotspot or spot: your own photos plus bird photos taken nearby from iNaturalist. Tap to view full screen |
 | Add your own photos | **Add photos** in the strip (camera or gallery). Stored only on that device, not included in Export |
-| Learn what to look for | Tap any bird's name → **Identification**: length, wingspan, weight, global status, and notes grouped as appearance, male vs female, juvenile & immature, seasonal plumage, in flight, similar species and voice (from Wikipedia) |
+| Learn what to look for | In a hotspot's bird list each bird shows its length and wingspan; tap **ID notes** to expand plumage, juvenile, flight and similar-species notes in place. Or tap the bird's name → **Identification**: length, wingspan, weight, global status, and notes grouped as appearance, male vs female, juvenile & immature, seasonal plumage, in flight, similar species and voice (from Wikipedia) |
 | Review a hotspot | Tap it → **Review this spot** (rating, species, months, light, hide, access notes) |
 | Edit / move / delete | Tap your spot → **Edit** (drag the blue pin to move it) or **Delete** (can be undone) |
 | Search | Type to find your spots and hotspots instantly; press Enter to search place names |
 | Satellite view | The square button bottom-left |
+| Dark mode | ☰ → **Appearance**: Auto (follows your device), Light or Dark. Dark also darkens the street map |
 | Show only some spots | The **Filters** chip (rating, month, light, hide) |
 | Copy spots to another device | ☰ → **Export** on one device, **Import** on the other (it merges, newest version wins) |
 
@@ -77,11 +78,11 @@ Leaflet.markercluster 1.5.3 are copied into `vendor/` so the app works offline.
 | `inat.js` | iNaturalist API (no key): sightings near a spot, species counts, one species across Scotland, photos |
 | `birdsearch.js` | Forgiving bird-name search (spelling mistakes, Scottish names like "bonxie") |
 | `birdinfo.js` | Identification notes: pulls size and plumage details from the species' Wikipedia article; IUCN status from Wikidata |
-| `sitephotos.js` | Photo strip and full-screen viewer: your photos (IndexedDB), iNaturalist, Wikimedia Commons |
+| `sitephotos.js` | Bird photo strip and full-screen viewer: your photos (IndexedDB) and iNaturalist |
 | `sw.js` | Service worker: offline use, update checks, caching of map tiles you've viewed |
 | `manifest.webmanifest`, `icons/` | Home-screen app details |
 
 ## Credits
 Map data © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors. Satellite imagery © Esri, Maxar,
 Earthstar Geographics and the GIS user community. Place search by [Nominatim](https://nominatim.org). Bird photos from [Wikipedia](https://en.wikipedia.org)/Wikimedia Commons under their individual licences (tap a photo to see its page). Hotspot and sighting data from
-[eBird](https://ebird.org), Cornell Lab of Ornithology, and [iNaturalist](https://www.inaturalist.org) (photos under their observers' licences). Place photos from [Wikimedia Commons](https://commons.wikimedia.org).
+[eBird](https://ebird.org), Cornell Lab of Ornithology, and [iNaturalist](https://www.inaturalist.org) (photos under their observers' licences).

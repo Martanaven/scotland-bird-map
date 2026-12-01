@@ -126,6 +126,7 @@ map.attributionControl.setPrefix(false);
 const BASEMAPS = {
   map: L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
     maxZoom: 19,
+    className: 'osm-tiles', // darkened by CSS in dark mode
     crossOrigin: '',
     attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors',
   }),
@@ -572,6 +573,9 @@ function birdRowHtml(b, tab) {
           <span class="bird-name">${escapeHtml(b.com)}</span><span class="bird-sci">${escapeHtml(b.sci)}</span>
         </a>
         <div class="src-lines">${b.sources.map((x) => sourceLineHtml(x, tab)).join('')}</div>
+        <div class="bird-size" data-size></div>
+        <button type="button" class="id-toggle" data-id-toggle aria-expanded="false">ID notes <span aria-hidden="true">▾</span></button>
+        <div class="bird-idnotes" data-idnotes hidden></div>
       </div>
     </div>`;
 }
@@ -596,6 +600,64 @@ async function fillPhotos(listEl) {
       a.prepend(img);
     }
   }
+}
+
+// ---- identification inside bird lists ----
+// Each row shows length/wingspan once it scrolls into view (one Wikipedia
+// request per species, two at a time, cached for 30 days), and an
+// "ID notes" button expands the notes in place.
+const idQueue = [];
+let idActive = 0;
+function queueIdInfo(sci) {
+  return new Promise((resolve) => {
+    idQueue.push({ sci, resolve });
+    pumpIdQueue();
+  });
+}
+function pumpIdQueue() {
+  while (idActive < 2 && idQueue.length) {
+    const { sci, resolve } = idQueue.shift();
+    idActive++;
+    getBirdInfo(sci).then(resolve, () => resolve(null)).finally(() => { idActive--; pumpIdQueue(); });
+  }
+}
+function sizeLine(info) {
+  if (!info?.title) return '';
+  const bits = [];
+  if (info.facts.length) bits.push(`<b>${escapeHtml(info.facts.length)}</b> long`);
+  if (info.facts.wingspan) bits.push(`<b>${escapeHtml(info.facts.wingspan)}</b> wingspan`);
+  if (info.facts.weight) bits.push(`<b>${escapeHtml(info.facts.weight)}</b>`);
+  return bits.join(' · ');
+}
+function wireIdNotes(listEl) {
+  const loadRow = async (row) => {
+    if (row.dataset.idLoaded) return row._info;
+    row.dataset.idLoaded = '1';
+    const info = await queueIdInfo(row.dataset.sci);
+    row._info = info;
+    const slot = row.querySelector('[data-size]');
+    if (slot) slot.innerHTML = sizeLine(info);
+    return info;
+  };
+  const io = 'IntersectionObserver' in window ? new IntersectionObserver((entries) => {
+    entries.forEach((e) => { if (e.isIntersecting) { io.unobserve(e.target); loadRow(e.target); } });
+  }, { root: panelBody, rootMargin: '200px' }) : null;
+  listEl.querySelectorAll('.bird[data-sci]').forEach((row) => {
+    if (!row.dataset.sci) return;
+    if (io) io.observe(row); else loadRow(row);
+    const btn = row.querySelector('[data-id-toggle]');
+    const box = row.querySelector('[data-idnotes]');
+    btn.addEventListener('click', async () => {
+      const open = btn.getAttribute('aria-expanded') !== 'true';
+      btn.setAttribute('aria-expanded', String(open));
+      box.hidden = !open;
+      if (!open || box.dataset.filled) return;
+      box.innerHTML = '<div class="bird-loading"><span class="spinner"></span>Loading…</div>';
+      const info = await loadRow(row);
+      box.dataset.filled = '1';
+      box.innerHTML = info?.title ? idNotesHtml(info, { compact: true }) : '<p class="muted small">No identification notes found for this species.</p>';
+    });
+  });
 }
 
 async function loadBirds(h, hotspotOpts = {}) {
@@ -667,9 +729,10 @@ async function loadBirds(h, hotspotOpts = {}) {
       : `${rows.length} species · ${nE} on eBird, ${nI} on iNaturalist (within ${inat.NEAR_RADIUS_KM} km) · field-guide order`;
     listEl.innerHTML = problemHtml + `<p class="small muted bird-note">${note}${res.stale ? ' · offline copy' : ''}</p>`
       + rows.map((b) => birdRowHtml(b, tab)).join('')
-      + '<p class="small muted bird-credit">Tap a bird\'s name for identification notes (size, plumage, juveniles) and its recent sightings. Labels show where each sighting came from. Photos marked "iNat" were taken here; others are from Wikipedia.</p>';
+      + '<p class="small muted bird-credit">Tap <b>ID notes</b> for what to look for (plumage, juveniles, similar species), or a bird\'s name for its full page and recent sightings. Labels show where each sighting came from. Photos marked "iNat" were taken here; others are from Wikipedia.</p>';
     filterEl.hidden = rows.length < 15;
     filterEl.value = '';
+    wireIdNotes(listEl);
     listEl.querySelectorAll('[data-open-bird]').forEach((a) => a.addEventListener('click', (ev) => {
       ev.preventDefault();
       const { openBird: sci, code, com } = a.dataset;
@@ -1275,6 +1338,11 @@ async function loadBirdAbout(bird, title) {
   if (birdView?.bird !== bird || !document.body.contains(box)) return;
   if (!info.title) { box.innerHTML = '<p class="muted">No Wikipedia article found for this species.</p>'; return; }
 
+  box.innerHTML = idNotesHtml(info);
+}
+
+// Identification notes as HTML. compact = shorter version for inside bird lists.
+function idNotesHtml(info, { compact = false } = {}) {
   const facts = [
     ['length', 'Length', info.facts.length],
     ['wingspan', 'Wingspan', info.facts.wingspan],
@@ -1282,20 +1350,17 @@ async function loadBirdAbout(bird, title) {
   ].filter(([, , v]) => v);
   const factHtml = facts.map(([k, label, v]) => `<div class="fact">${FACT_ICON[k]}<span class="fact-label">${label}</span><span class="fact-value">${escapeHtml(v)}</span></div>`).join('')
     + (info.status ? `<div class="fact"><span class="iucn iucn-${IUCN_CLASS[info.status.code] || 'other'}">${escapeHtml(info.status.code)}</span><span class="fact-label">Global status</span><span class="fact-value">${escapeHtml(info.status.label)}</span></div>` : '');
-
-  const groupsHtml = ID_GROUPS
-    .filter((g) => info.groups[g.key]?.length)
-    .map((g) => `<div class="id-group id-${g.key}"><h3>${escapeHtml(g.label)}</h3>${info.groups[g.key].map((x) => `<p>${escapeHtml(x)}</p>`).join('')}</div>`)
-    .join('');
-  const general = info.general.length ? `<div class="id-group id-general"><h3>Appearance</h3>${info.general.map((x) => `<p>${escapeHtml(x)}</p>`).join('')}</div>` : '';
-  const voice = info.voice.length ? `<div class="id-group id-voice"><h3>Voice</h3>${info.voice.map((x) => `<p>${escapeHtml(x)}</p>`).join('')}</div>` : '';
+  const limit = compact ? 2 : 99;
+  const group = (key, label, list) => (list?.length ? `<div class="id-group id-${key}"><h3>${escapeHtml(label)}</h3>${list.slice(0, limit).map((x) => `<p>${escapeHtml(x)}</p>`).join('')}</div>` : '');
+  const general = group('general', 'Appearance', info.general);
+  const groupsHtml = ID_GROUPS.map((g) => group(g.key, g.label, info.groups[g.key])).join('');
+  const voice = compact ? '' : group('voice', 'Voice', info.voice);
   const nothing = !general && !groupsHtml && !voice;
-
-  box.innerHTML = `
-    ${factHtml ? `<div class="facts">${factHtml}</div>` : ''}
-    <h2 class="section-title">What to look for</h2>
+  return `
+    ${factHtml ? `<div class="facts${compact ? ' compact' : ''}">${factHtml}</div>` : ''}
+    ${compact ? '' : '<h2 class="section-title">What to look for</h2>'}
     ${nothing ? `<div class="id-group"><p>${info.lead.map(escapeHtml).join(' ')}</p><p class="muted small">The Wikipedia article has no separate description section for this species.</p></div>` : general + groupsHtml + voice}
-    <p class="small muted id-credit">From the Wikipedia article <a href="${wikiUrl(info.title)}" target="_blank" rel="noopener">${escapeHtml(info.title)}</a> (text CC BY-SA), picked out automatically, so check the article for full detail.${info.status ? ' Status from the IUCN Red List via Wikidata.' : ''}</p>`;
+    <p class="small muted id-credit">From the Wikipedia article <a href="${wikiUrl(info.title)}" target="_blank" rel="noopener">${escapeHtml(info.title)}</a> (text CC BY-SA), picked out automatically${compact ? '' : ', so check the article for full detail'}.${info.status ? ' Status: IUCN via Wikidata.' : ''}</p>`;
 }
 
 let birdPanelTab = 'about';
@@ -1398,6 +1463,23 @@ async function showBird(bird, opts = {}) {
     map.flyToBounds(bounds, { maxZoom: 11, duration: 0.8, paddingTopLeft: isPhone() ? [20, 20] : [430, 40], paddingBottomRight: isPhone() ? [20, window.innerHeight * 0.5] : [40, 40] });
   }
 }
+
+// ---------- theme (auto / light / dark) ----------
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+let themePref = ['auto', 'light', 'dark'].includes(store('theme')) ? store('theme') : 'auto';
+function applyTheme() {
+  const dark = themePref === 'dark' || (themePref === 'auto' && darkQuery.matches);
+  document.documentElement.classList.toggle('dark', dark);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', dark ? '#202124' : '#ffffff');
+  document.querySelectorAll('[data-theme-opt]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.themeOpt === themePref)));
+}
+document.querySelectorAll('[data-theme-opt]').forEach((b) => b.addEventListener('click', () => {
+  themePref = b.dataset.themeOpt;
+  store('theme', themePref);
+  applyTheme();
+}));
+darkQuery.addEventListener?.('change', applyTheme);
+applyTheme();
 
 // ---------- settings drawer ----------
 const drawer = $('#drawer');

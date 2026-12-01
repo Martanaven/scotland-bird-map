@@ -88,9 +88,9 @@ requires, because nothing private is in it.
   Hotspot pins are dimmed while this view is open.
 - **Hotspot bird list:** eBird and iNaturalist (within 1.5 km) are merged per species, and each row shows which source(s) it came from.
   iNaturalist sightings with blurred locations (sensitive species) are left out near hotspots and marked "approx. location" elsewhere.
-- **Photo strip** (like Google Maps) on every hotspot and spot: your own photos (resized and stored in IndexedDB on the device, not exported),
-  openly licensed iNaturalist bird photos taken within 1.5 km, and geotagged Wikimedia Commons photos within 1 km. Each photo shows its source and credit,
-  and opens in a full-screen viewer.
+- **Photo strip** (like Google Maps) on every hotspot and spot, **birds only**: your own photos (resized and stored in IndexedDB on the device, not exported)
+  and openly licensed iNaturalist bird photos taken within 1.5 km. Each photo shows its source and credit, and opens in a full-screen viewer.
+  (Wikimedia Commons place photos were tried and then removed at the user's request.)
 
 ## 3e. Identification notes ("what to look for")
 - The bird panel has two tabs: **Identification** and **Recent sightings**. Opened from a hotspot list it starts on Identification; from search, on sightings.
@@ -99,6 +99,12 @@ requires, because nothing private is in it.
   female, male, in flight, similar species, voice, appearance). Sentences that only give size numbers are left out, since those show as key facts.
 - Global conservation status (IUCN) from Wikidata (P141). Text credited CC BY-SA with a link to the article. Cached 30 days.
 - The grouping is picked out automatically, so the panel links to the full article for detail.
+
+## 3f. Identification in bird lists, and dark mode
+- Each row in a hotspot's bird list shows **length · wingspan · weight** as it scrolls into view (Wikipedia, two requests at a time, cached),
+  and an **ID notes** button expands compact notes (key facts plus up to two sentences per group) inside the list.
+- **Dark mode:** ☰ → Appearance → Auto / Light / Dark (saved per device). All colours are variables switched by `html.dark`; a small inline
+  script applies the saved choice before the first paint. The OpenStreetMap tiles are darkened with a CSS filter; satellite is unchanged.
 
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
