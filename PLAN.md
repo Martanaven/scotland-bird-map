@@ -69,6 +69,16 @@ requires, because nothing private is in it.
 - **Each hotspot can be reviewed individually**. A review uses the same fields as a spot (rating, species, months, light, hide,
   access notes) and is stored as a spot linked to the hotspot (`ebirdLocId`). It shows as a "Your review" card on the hotspot and turns its pin gold.
 
+## 3c. Birds at each hotspot (with photos)
+- The hotspot panel has a **Birds here** section with two tabs:
+  - **Last 30 days**: `GET /v2/data/obs/{locId}/recent?back=30&sppLocale=en_UK`, giving the latest sighting of each species, how many were seen, and the date.
+  - **All recorded**: `GET /v2/product/spplist/{locId}`, with names from `GET /v2/ref/taxonomy/ebird?species=…&locale=en_UK`.
+    Only true species are shown ("gull sp." and hybrids are left out), in field-guide (taxonomic) order, with a filter box.
+- **Photos:** eBird's API has no images, so each species' lead image comes from Wikipedia (50 scientific names per
+  request through the Wikipedia API). Tapping a photo opens the Wikipedia article (where the photo credit and licence are). Tapping a name opens eBird's species page.
+- Caching: species lists for 7 days, recent sightings for 3 hours, names indefinitely, photo addresses for 30 days. Photos you've viewed are kept offline.
+- When reviewing a hotspot, the species field suggests birds from that hotspot's list.
+
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
 - Popup: name, number of species recorded, date of the latest observation, a link to the eBird hotspot page, and

@@ -175,6 +175,37 @@ select:focus, .field input:focus, .field textarea:focus, .key-row input:focus { 
 .month-strip span { text-align: center; font-size: 11px; padding: 3px 0; border-radius: 3px; background: var(--surface-2); color: var(--muted); }
 .month-strip span.on { background: #34a853; color: #fff; font-weight: 500; }
 
+/* Birds at a hotspot */
+.birds { margin: 4px 0 16px; }
+.birds h2 { font-size: 16px; font-weight: 500; margin: 0 0 10px; }
+.bird-tabs { display: flex; gap: 0; border-bottom: 1px solid var(--line); margin: 0 -20px 10px; padding: 0 20px; }
+.bird-tabs button {
+  border: 0; background: none; padding: 10px 14px; margin-bottom: -1px;
+  color: var(--muted); font-weight: 500; border-bottom: 3px solid transparent;
+}
+.bird-tabs button[aria-selected="true"] { color: var(--primary); border-bottom-color: var(--primary); }
+.bird-filter { width: 100%; min-height: 38px; padding: 6px 12px; margin-bottom: 8px; border: 1px solid var(--line); border-radius: 19px; background: var(--surface-2); color: var(--text); }
+.bird-filter:focus { outline: 2px solid var(--primary); outline-offset: -1px; background: var(--surface); }
+.bird-note { margin: 0 0 6px; }
+.bird-credit { margin: 12px 0 0; }
+.bird { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.bird-photo {
+  position: relative; flex: none; width: 64px; height: 64px; border-radius: 8px; overflow: hidden;
+  display: grid; place-items: center; background: var(--surface-2); color: var(--muted);
+}
+.bird-photo svg { width: 26px; height: 26px; opacity: .5; }
+.bird-photo img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .25s; }
+.bird-photo.loaded img { opacity: 1; }
+.bird-text { flex: 1; min-width: 0; display: grid; text-decoration: none; color: inherit; }
+.bird-text:hover .bird-name { color: var(--primary); }
+.bird-name { font-weight: 500; overflow-wrap: anywhere; }
+.bird-sci { font-size: 12px; font-style: italic; color: var(--muted); }
+.bird-meta { flex: none; display: grid; justify-items: end; gap: 2px; font-size: 12px; color: var(--muted); }
+.bird-count { font-weight: 600; color: var(--text); font-size: 13px; }
+.bird-loading { display: flex; align-items: center; gap: 10px; padding: 16px 0; color: var(--muted); }
+.spinner { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--primary); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
 /* Form */
 .form { display: grid; gap: 16px; }
 .form h1 { margin-bottom: 0; }
@@ -401,6 +432,8 @@ body.add-mode .leaflet-container { cursor: crosshair; }
   .panel-body { padding: 0 18px calc(24px + var(--safe-bottom)); }
   .panel-bar { margin: 0 -10px 0 -18px; height: 40px; }
   .list { margin: 0 -18px; }
+  .bird-tabs { margin: 0 -18px 10px; padding: 0 18px; }
+  .bird-photo { width: 56px; height: 56px; }
   .list-row { padding: 12px 18px; }
   body.panel-open .basemap, body.panel-open .controls { visibility: hidden; }
   .toast { bottom: calc(100px + var(--safe-bottom)); }

@@ -1,12 +1,16 @@
-// ebird.js — loads eBird hotspots for Scotland and caches them on the device.
+// ebird.js — eBird API access with on-device caching.
 // The API key is entered in Settings and stored only in this browser.
 
 import { kv } from './store.js';
 
 export const REGION = 'GB-SCT';
-const HOTSPOT_URL = `https://api.ebird.org/v2/ref/hotspot/${REGION}?fmt=json`;
-const CACHE_KEY = 'hotspots:' + REGION;
+const API = 'https://api.ebird.org/v2/';
+const HOTSPOT_CACHE_KEY = 'hotspots:' + REGION;
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
+const SPECIES_LIST_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
+const RECENT_MAX_AGE = 3 * 60 * 60 * 1000;
+const LOCALE = 'en_UK'; // British English bird names
+export const RECENT_DAYS = 30;
 
 export function getKey() {
   try { return localStorage.getItem('ebirdKey') || ''; } catch { return ''; }
@@ -23,16 +27,50 @@ export class EbirdError extends Error {
   constructor(kind, message) { super(message); this.kind = kind; }
 }
 
+async function apiGet(path, key = getKey()) {
+  if (!key) throw new EbirdError('nokey', 'Add your eBird API key in Settings to show hotspots.');
+  let res;
+  try {
+    res = await fetch(API + path, { headers: { 'X-eBirdApiToken': key } });
+  } catch {
+    throw new EbirdError('network', navigator.onLine === false
+      ? 'You\'re offline, so eBird couldn\'t be reached.'
+      : 'Couldn\'t reach eBird. Check your connection and try again.');
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw new EbirdError('badkey', 'eBird didn\'t accept the API key. Check it in Settings.');
+  }
+  if (!res.ok) throw new EbirdError('http', `eBird returned an error (${res.status}). Try again later.`);
+  try { return await res.json(); } catch { throw new EbirdError('http', 'eBird sent a response the app couldn\'t read.'); }
+}
+
+// Return cached value if fresh; otherwise fetch, cache and return. If the
+// fetch fails but an old copy exists, return the old copy (flagged stale).
+async function cachedFetch(cacheKey, maxAge, fetcher) {
+  const cached = await kv.get(cacheKey).catch(() => undefined);
+  if (cached && Date.now() - cached.fetchedAt < maxAge) return cached;
+  try {
+    const fresh = { fetchedAt: Date.now(), data: await fetcher() };
+    await kv.set(cacheKey, fresh).catch(() => {});
+    return fresh;
+  } catch (err) {
+    if (cached) return { ...cached, stale: true };
+    throw err;
+  }
+}
+
+// ---------- hotspots ----------
+
 // { fetchedAt: ms, hotspots: [...] } or undefined
 export function getCached() {
-  return kv.get(CACHE_KEY).catch(() => undefined);
+  return kv.get(HOTSPOT_CACHE_KEY).catch(() => undefined);
 }
 
 export function isStale(cached) {
   return !cached || Date.now() - cached.fetchedAt > MAX_AGE_MS;
 }
 
-function tidy(h) {
+function tidyHotspot(h) {
   const lat = Number(h.lat);
   const lng = Number(h.lng);
   if (!h.locId || !Number.isFinite(lat) || !Number.isFinite(lng)) return null;
@@ -47,25 +85,69 @@ function tidy(h) {
 }
 
 export async function fetchHotspots(key = getKey()) {
-  if (!key) throw new EbirdError('nokey', 'Add your eBird API key in Settings to show hotspots.');
-  let res;
-  try {
-    res = await fetch(HOTSPOT_URL, { headers: { 'X-eBirdApiToken': key } });
-  } catch {
-    throw new EbirdError('network', navigator.onLine === false
-      ? 'You\'re offline, so eBird hotspots couldn\'t be updated.'
-      : 'Couldn\'t reach eBird. Check your connection and try again.');
-  }
-  if (res.status === 401 || res.status === 403) {
-    throw new EbirdError('badkey', 'eBird didn\'t accept the API key. Check it in Settings.');
-  }
-  if (!res.ok) throw new EbirdError('http', `eBird returned an error (${res.status}). Try again later.`);
-
-  let data;
-  try { data = await res.json(); } catch { throw new EbirdError('http', 'eBird sent a response the app couldn\'t read.'); }
+  const data = await apiGet(`ref/hotspot/${REGION}?fmt=json`, key);
   if (!Array.isArray(data)) throw new EbirdError('http', 'eBird sent a response the app couldn\'t read.');
-
-  const cached = { fetchedAt: Date.now(), hotspots: data.map(tidy).filter(Boolean) };
-  await kv.set(CACHE_KEY, cached).catch(() => {});
+  const cached = { fetchedAt: Date.now(), hotspots: data.map(tidyHotspot).filter(Boolean) };
+  await kv.set(HOTSPOT_CACHE_KEY, cached).catch(() => {});
   return cached;
+}
+
+// ---------- species names (taxonomy) ----------
+// Cached forever as one map: code -> { com, sci, cat, order }
+
+let taxaMemo = null;
+async function loadTaxa() {
+  if (!taxaMemo) taxaMemo = (await kv.get('taxa:' + LOCALE).catch(() => null)) || {};
+  return taxaMemo;
+}
+
+export async function getNames(codes) {
+  const taxa = await loadTaxa();
+  const missing = [...new Set(codes)].filter((c) => !taxa[c]);
+  for (let i = 0; i < missing.length; i += 150) {
+    const chunk = missing.slice(i, i + 150);
+    const rows = await apiGet(`ref/taxonomy/ebird?fmt=json&locale=${LOCALE}&species=${chunk.map(encodeURIComponent).join(',')}`);
+    if (Array.isArray(rows)) {
+      for (const r of rows) {
+        if (!r.speciesCode) continue;
+        taxa[r.speciesCode] = { com: r.comName || r.speciesCode, sci: r.sciName || '', cat: r.category || 'species', order: Number(r.taxonOrder) || 0 };
+      }
+    }
+  }
+  if (missing.length) await kv.set('taxa:' + LOCALE, taxa).catch(() => {});
+  return taxa;
+}
+
+// ---------- birds at a hotspot ----------
+
+// All species ever recorded at a hotspot, in taxonomic order.
+// Returns { fetchedAt, stale?, birds: [{ code, com, sci }] }
+export async function getAllSpecies(locId) {
+  const list = await cachedFetch('spp:' + locId, SPECIES_LIST_MAX_AGE, async () => {
+    const codes = await apiGet(`product/spplist/${encodeURIComponent(locId)}`);
+    return Array.isArray(codes) ? codes.map(String) : [];
+  });
+  const taxa = await getNames(list.data);
+  const birds = list.data
+    .map((code) => ({ code, ...(taxa[code] || { com: code, sci: '', cat: 'species', order: 1e9 }) }))
+    .filter((b) => b.cat === 'species') // drop "gull sp.", hybrids, etc.
+    .sort((a, b) => a.order - b.order);
+  return { fetchedAt: list.fetchedAt, stale: list.stale, birds };
+}
+
+// Latest sighting of each species in the last RECENT_DAYS days, newest first.
+// Returns { fetchedAt, stale?, birds: [{ code, com, sci, date, count }] }
+export async function getRecent(locId) {
+  const res = await cachedFetch('recent:' + locId, RECENT_MAX_AGE, async () => {
+    const obs = await apiGet(`data/obs/${encodeURIComponent(locId)}/recent?back=${RECENT_DAYS}&sppLocale=${LOCALE}`);
+    return Array.isArray(obs) ? obs.map((o) => ({
+      code: String(o.speciesCode || ''),
+      com: String(o.comName || o.speciesCode || ''),
+      sci: String(o.sciName || ''),
+      date: o.obsDt || null,
+      count: Number.isFinite(Number(o.howMany)) ? Number(o.howMany) : null, // null = present, not counted
+    })).filter((o) => o.code) : [];
+  });
+  const birds = [...res.data].sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+  return { fetchedAt: res.fetchedAt, stale: res.stale, birds };
 }

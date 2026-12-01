@@ -4,8 +4,8 @@
 // background. If anything changed, the page is told so it can offer a reload.
 // No version number needs bumping when deploying.
 //
-// Map tiles: tiles you have viewed are kept (up to MAX_TILES) for offline use
-// and re-fetched after a week. Nothing is downloaded in advance.
+// Map tiles and bird photos: ones you have viewed are kept (up to a limit)
+// for offline use and re-fetched after a week. Nothing is downloaded in advance.
 //
 // eBird and place search are not touched here (the app caches eBird itself).
 
@@ -14,6 +14,9 @@ const TILE_CACHE = 'tiles-v1';
 const MAX_TILES = 2500;
 const TILE_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 const TILE_HOSTS = ['tile.openstreetmap.org', 'server.arcgisonline.com'];
+const PHOTO_CACHE = 'photos-v1';
+const MAX_PHOTOS = 1500;
+const PHOTO_HOSTS = ['upload.wikimedia.org'];
 
 const SHELL = [
   './',
@@ -22,6 +25,7 @@ const SHELL = [
   'app.js',
   'store.js',
   'ebird.js',
+  'photos.js',
   'manifest.webmanifest',
   'vendor/leaflet/leaflet.js',
   'vendor/leaflet/leaflet.css',
@@ -43,7 +47,7 @@ self.addEventListener('install', (event) => {
 
 self.addEventListener('activate', (event) => {
   event.waitUntil((async () => {
-    const keep = [SHELL_CACHE, TILE_CACHE];
+    const keep = [SHELL_CACHE, TILE_CACHE, PHOTO_CACHE];
     for (const key of await caches.keys()) if (!keep.includes(key)) await caches.delete(key);
     await self.clients.claim();
   })());
@@ -57,7 +61,9 @@ self.addEventListener('fetch', (event) => {
     if (url.pathname.endsWith('/sw.js')) return;
     event.respondWith(shell(event, url));
   } else if (TILE_HOSTS.includes(url.hostname)) {
-    event.respondWith(tile(req));
+    event.respondWith(image(req, TILE_CACHE, MAX_TILES));
+  } else if (PHOTO_HOSTS.includes(url.hostname)) {
+    event.respondWith(image(req, PHOTO_CACHE, MAX_PHOTOS));
   }
 });
 
@@ -106,17 +112,19 @@ async function shell(event, url) {
   return (await network) || new Response('Offline and not cached yet.', { status: 503, headers: { 'Content-Type': 'text/plain' } });
 }
 
-let putsSinceTrim = 0;
-async function trimTiles(cache) {
-  if (++putsSinceTrim < 50) return;
-  putsSinceTrim = 0;
+const putsSinceTrim = {};
+async function trim(cache, name, max) {
+  putsSinceTrim[name] = (putsSinceTrim[name] || 0) + 1;
+  if (putsSinceTrim[name] < 50) return;
+  putsSinceTrim[name] = 0;
   const keys = await cache.keys();
-  const excess = keys.length - MAX_TILES;
+  const excess = keys.length - max;
   for (let i = 0; i < excess; i++) await cache.delete(keys[i]);
 }
 
-async function tile(req) {
-  const cache = await caches.open(TILE_CACHE);
+// Map tiles and bird photos: cache-first, refreshed after a week, capped in number.
+async function image(req, cacheName, max) {
+  const cache = await caches.open(cacheName);
   const cached = await cache.match(req.url);
   if (cached) {
     const age = Date.now() - Number(cached.headers.get('x-fetched-at') || 0);
@@ -130,7 +138,7 @@ async function tile(req) {
         status: 200,
         headers: { 'Content-Type': res.headers.get('Content-Type') || 'image/png', 'x-fetched-at': String(Date.now()) },
       });
-      cache.put(req.url, stored).then(() => trimTiles(cache)).catch(() => {});
+      cache.put(req.url, stored).then(() => trim(cache, cacheName, max)).catch(() => {});
     }
     return res;
   } catch (err) {

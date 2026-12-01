@@ -1,6 +1,7 @@
 // app.js — Scotland Bird Map
 import * as spots from './store.js';
 import * as ebird from './ebird.js';
+import { getPhotos, wikiUrl } from './photos.js';
 
 const APP_VERSION = '1.0.0';
 const SCOTLAND_CENTER = [57.0, -4.2];
@@ -470,17 +471,122 @@ function showHotspot(id, { fly = false, fromList = false } = {}) {
       <div class="review-foot"><span class="small muted">Reviewed ${escapeHtml(formatDate(review.updatedAt))}</span>
         <button type="button" class="link-btn danger-link" data-act="delete">Delete review</button></div>
     </section>` : ''}
+    <section class="birds" id="birds">
+      <h2>Birds here</h2>
+      <div class="bird-tabs" role="tablist">
+        <button type="button" role="tab" data-tab="recent" aria-selected="${birdTab === 'recent'}">Last ${ebird.RECENT_DAYS} days</button>
+        <button type="button" role="tab" data-tab="all" aria-selected="${birdTab === 'all'}">All recorded${h.species ? ` (${h.species})` : ''}</button>
+      </div>
+      <input type="search" class="bird-filter" id="bird-filter" placeholder="Filter birds" aria-label="Filter birds" hidden>
+      <div id="bird-list" class="bird-list"></div>
+    </section>
     <ul class="info-list">
-      <li>${ICON.bird}<div><span class="label">Species recorded on eBird</span><span class="value">${h.species ?? 'Unknown'}</span></div></li>
       <li>${ICON.cal}<div><span class="label">Latest checklist</span><span class="value">${h.latestObsDt ? escapeHtml(formatDate(h.latestObsDt)) : 'None recorded'}</span></div></li>
       <li>${ICON.pin}<div><span class="label">Location</span><span class="value coords">${fmtCoords(h.lat, h.lng)}</span></div></li>
     </ul>`);
   setSelected({ type: 'hotspot', id });
+  loadBirds(h);
   bindBack();
   panelBody.querySelector('[data-act="save"]')?.addEventListener('click', () => openSpotForm({ name: h.name, lat: h.lat, lng: h.lng, ebirdLocId: h.id }));
   panelBody.querySelector('[data-act="edit"]')?.addEventListener('click', () => openSpotForm(review));
   panelBody.querySelector('[data-act="delete"]')?.addEventListener('click', () => deleteSpot(review));
   if (fly) focusOn(h.lat, h.lng);
+}
+
+// ---------- birds at a hotspot ----------
+let birdTab = store('birdTab') === 'all' ? 'all' : 'recent';
+const birdCache = new Map(); // hotspot id -> { recent, all } for quick tab switching
+
+function birdRowHtml(b, kind) {
+  let meta = '';
+  if (kind === 'recent') {
+    const when = b.date ? formatDate(b.date).replace(/ \d{4}$/, '') : '';
+    meta = `<span class="bird-count">${b.count === null ? '✓' : `×${b.count}`}</span><span class="bird-date">${escapeHtml(when)}</span>`;
+  }
+  return `<div class="bird" data-sci="${escapeHtml(b.sci)}" data-name="${escapeHtml((b.com + ' ' + b.sci).toLowerCase())}">
+      <a class="bird-photo" target="_blank" rel="noopener" aria-label="Photo of ${escapeHtml(b.com)} on Wikipedia">${ICON.bird}</a>
+      <a class="bird-text" href="https://ebird.org/species/${encodeURIComponent(b.code)}" target="_blank" rel="noopener">
+        <span class="bird-name">${escapeHtml(b.com)}</span><span class="bird-sci">${escapeHtml(b.sci)}</span>
+      </a>
+      ${meta ? `<span class="bird-meta">${meta}</span>` : ''}
+    </div>`;
+}
+
+async function fillPhotos(listEl) {
+  const rows = [...listEl.querySelectorAll('.bird[data-sci]')];
+  const photos = await getPhotos(rows.map((r) => r.dataset.sci));
+  for (const row of rows) {
+    const p = photos[row.dataset.sci];
+    const a = row.querySelector('.bird-photo');
+    if (p?.title) a.href = wikiUrl(p.title);
+    if (p?.thumb && !a.querySelector('img')) {
+      const img = new Image();
+      img.loading = 'lazy';
+      img.decoding = 'async';
+      img.crossOrigin = 'anonymous';
+      img.alt = '';
+      img.onload = () => a.classList.add('loaded');
+      img.onerror = () => img.remove();
+      img.src = p.thumb;
+      a.prepend(img);
+    }
+  }
+}
+
+async function loadBirds(h) {
+  const listEl = $('#bird-list');
+  const filterEl = $('#bird-filter');
+  if (!listEl) return;
+  const stillHere = () => selected?.type === 'hotspot' && selected.id === h.id && document.body.contains(listEl);
+
+  panelBody.querySelectorAll('[data-tab]').forEach((b) => b.addEventListener('click', () => {
+    birdTab = b.dataset.tab;
+    store('birdTab', birdTab);
+    panelBody.querySelectorAll('[data-tab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    show();
+  }));
+  filterEl.addEventListener('input', () => {
+    const q = filterEl.value.trim().toLowerCase();
+    listEl.querySelectorAll('.bird').forEach((r) => { r.hidden = Boolean(q) && !r.dataset.name.includes(q); });
+  });
+
+  async function show() {
+    const tab = birdTab;
+    const memo = birdCache.get(h.id)?.[tab];
+    const cached = memo && Date.now() - memo.shownAt < 60 * 60 * 1000 ? memo : null;
+    if (!cached) listEl.innerHTML = '<div class="bird-loading"><span class="spinner"></span>Loading birds from eBird…</div>';
+    filterEl.hidden = true;
+    let res;
+    try {
+      res = cached || (tab === 'recent' ? await ebird.getRecent(h.id) : await ebird.getAllSpecies(h.id));
+      if (!cached) res = { ...res, shownAt: Date.now() };
+      birdCache.set(h.id, { ...birdCache.get(h.id), [tab]: res });
+    } catch (err) {
+      if (!stillHere() || birdTab !== tab) return;
+      listEl.innerHTML = `<p class="muted">${escapeHtml(err.message || 'Couldn\'t load birds.')}</p>`;
+      if (err.kind === 'nokey' || err.kind === 'badkey') {
+        listEl.insertAdjacentHTML('beforeend', '<button type="button" class="btn" data-open-settings>Open settings</button>');
+        listEl.querySelector('[data-open-settings]').addEventListener('click', openDrawer);
+      }
+      return;
+    }
+    if (!stillHere() || birdTab !== tab) return;
+    const { birds } = res;
+    if (!birds.length) {
+      listEl.innerHTML = `<p class="muted">${tab === 'recent' ? `No sightings reported here in the last ${ebird.RECENT_DAYS} days. Try "All recorded".` : 'No species recorded here yet.'}</p>`;
+      return;
+    }
+    const note = tab === 'recent'
+      ? `${birds.length} species reported in the last ${ebird.RECENT_DAYS} days · latest sighting of each`
+      : `${birds.length} species recorded on eBird, in field-guide order`;
+    listEl.innerHTML = `<p class="small muted bird-note">${note}${res.stale ? ' · offline copy' : ''}</p>`
+      + birds.map((b) => birdRowHtml(b, tab)).join('')
+      + '<p class="small muted bird-credit">Tap a photo for its Wikipedia page (photos and licences there). Tap a name for eBird\'s species page.</p>';
+    filterEl.hidden = birds.length < 15;
+    filterEl.value = '';
+    fillPhotos(listEl).catch(() => {});
+  }
+  show();
 }
 
 // ---------- my own spot view ----------
@@ -652,7 +758,8 @@ function openSpotForm(initial) {
         <input name="name" maxlength="120" required value="${escapeHtml(data.name)}" placeholder="e.g. Loch Garten viewpoint"></label>
 
       <div class="field"><span class="label">Species</span>
-        <div class="tag-input" id="species-box"><input id="species-input" placeholder="Type a species, press Enter" enterkeyhint="enter"></div>
+        <div class="tag-input" id="species-box"><input id="species-input" list="species-suggest" placeholder="Type a species, press Enter" enterkeyhint="enter"></div>
+        <datalist id="species-suggest"></datalist>
         <span class="hint">Separate several with commas.</span></div>
 
       <div class="field"><span class="label">Best months</span>
@@ -702,7 +809,13 @@ function openSpotForm(initial) {
   onPanelClose = () => { removeDraft(); if (realMarker && layerState.spots) renderSpots(); };
   if (!map.getBounds().pad(-0.1).contains([data.lat, data.lng])) focusOn(data.lat, data.lng, map.getZoom());
 
-  // Species tags
+  // Species tags (suggestions from this hotspot's eBird list, when known)
+  if (data.ebirdLocId) {
+    const known = birdCache.get(data.ebirdLocId);
+    const fill = (birds) => { $('#species-suggest').innerHTML = birds.map((b) => `<option value="${escapeHtml(b.com)}">`).join(''); };
+    if (known?.all) fill(known.all.birds);
+    else ebird.getAllSpecies(data.ebirdLocId).then((r) => { if (document.body.contains($('#species-suggest'))) fill(r.birds); }).catch(() => {});
+  }
   const box = $('#species-box');
   const speciesInput = $('#species-input');
   const renderTags = () => {
