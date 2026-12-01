@@ -1284,9 +1284,9 @@ function renderResults() {
   const coords = parseCoords(q);
   const places = q === lastPlaceQuery ? placeResults : [];
   let html = '';
-  const birdHits = birdIndex && !coords ? birdIndex.search(q, 4) : { matches: [] };
+  const birdHits = birdIndex && !coords ? birdIndex.search(q, 10) : { matches: [] };
   const birdHtml = birdHits.matches.length
-    ? `<h3>${birdHits.fuzzy ? 'Did you mean…' : 'Birds'}</h3>${birdHits.matches.map(({ bird }) => `<button type="button" class="result" data-kind="bird" data-code="${escapeHtml(bird.code)}">${resIcon('bird', ICON.bird)}<span class="r-text"><span class="r-title">${escapeHtml(bird.com)}</span><span class="r-sub"><i>${escapeHtml(bird.sci)}</i> · recent sightings</span></span></button>`).join('')}`
+    ? `<h3>${birdHits.fuzzy ? 'Did you mean…' : 'Birds'}</h3>${birdHits.matches.map(({ bird }) => `<button type="button" class="result" data-kind="bird" data-code="${escapeHtml(bird.code)}">${resIcon('bird', ICON.bird)}<span class="r-text"><span class="r-title">${escapeHtml(bird.com)}</span><span class="r-sub"><i>${escapeHtml(bird.sci)}</i>${bird.records !== null && bird.records < 200 ? ' · <b class="rare">rare in Scotland</b>' : ''}</span></span></button>`).join('')}`
     : '';
   if (birdHtml && !birdHits.fuzzy) html += birdHtml;
   if (coords) html += `<h3>Coordinates</h3><button type="button" class="result" data-kind="coords">${resIcon('', ICON.pin)}<span class="r-text"><span class="r-title">${fmtCoords(coords.lat, coords.lng)}</span></span></button>`;
@@ -1387,7 +1387,11 @@ async function loadBirdIndex() {
   if (!ebird.getKey()) return;
   try {
     const birds = await ebird.getScotlandSpecies();
-    if (birds.length) birdIndex = new BirdIndex(birds);
+    if (birds.length) {
+      const index = new BirdIndex(birds);
+      birdIndex = index;
+      nbn.scotlandSpeciesCounts().then((counts) => index.setPopularity(counts)).catch(() => {});
+    }
   } catch (err) {
     console.warn('Bird name list not loaded:', err);
   }

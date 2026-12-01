@@ -129,3 +129,14 @@ export async function recentInArea(area, days = null) {
   });
   return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
 }
+
+// Number of records of every bird species in Scotland: { sci: count }.
+// Used to rank search suggestions (commoner birds first). Cached 30 days.
+export async function scotlandSpeciesCounts() {
+  const res = await cached('nbn:scotland:counts', 30 * 24 * 60 * 60 * 1000, async () => {
+    const data = await search({ fq: ['class:Aves', 'state:Scotland'], pageSize: 0, facets: 'species', flimit: -1 });
+    const f = (data.facetResults || []).find((x) => x.fieldName === 'species');
+    return Object.fromEntries((f?.fieldResult || []).map((x) => [x.label, x.count]));
+  });
+  return res.data;
+}

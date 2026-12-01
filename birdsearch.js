@@ -96,7 +96,7 @@ function scoreName(q, qWords, name) {
 export class BirdIndex {
   // birds: [{ code, com, sci }]
   constructor(birds) {
-    this.birds = birds.map((b) => ({ ...b, nCom: normalize(b.com), nSci: normalize(b.sci) }));
+    this.birds = birds.map((b) => ({ ...b, nCom: normalize(b.com), nSci: normalize(b.sci), records: null }));
     const byCom = new Map(this.birds.map((b) => [b.nCom, b]));
     this.aliases = Object.entries(ALIASES)
       .map(([alias, com]) => ({ alias: normalize(alias), bird: byCom.get(normalize(com)) }))
@@ -104,6 +104,12 @@ export class BirdIndex {
   }
 
   get size() { return this.birds.length; }
+
+  // { sci: number of records in Scotland } — commoner birds rank higher
+  // among equally good matches.
+  setPopularity(counts) {
+    for (const b of this.birds) b.records = counts[b.sci] ?? 0;
+  }
 
   // Returns { matches: [{ bird, score }], fuzzy: bool } — fuzzy=true means
   // nothing matched closely, so the UI should say "Did you mean…".
@@ -118,9 +124,13 @@ export class BirdIndex {
       bump(b, scoreName(q, qWords, b.nSci) - 3);
     }
     for (const a of this.aliases) bump(a.bird, scoreName(q, qWords, a.alias) - 1);
+    // A small boost for commonly recorded birds (at most ~5 points), so
+    // "gull" lists Herring Gull before Ivory Gull, but a closer spelling
+    // match still wins.
+    const boost = (b) => (b.records ? Math.log10(b.records + 1) * 0.8 : 0);
     const ranked = [...scores.entries()]
       .filter(([, s]) => s >= 42)
-      .sort((x, y) => y[1] - x[1] || x[0].com.length - y[0].com.length)
+      .sort((x, y) => (y[1] + boost(y[0])) - (x[1] + boost(x[0])) || x[0].com.length - y[0].com.length)
       .slice(0, limit)
       .map(([bird, score]) => ({ bird, score }));
     return { matches: ranked, fuzzy: ranked.length > 0 && ranked[0].score < 75 };
