@@ -556,9 +556,9 @@ function groupInatRecent(obs) {
 
 function sourceLineHtml(x, tab) {
   let detail;
-  if (x.src === 'ebird') detail = tab === 'recent' ? `${x.count === null ? 'seen' : `×${x.count}`} · ${escapeHtml(shortDate(x.date))}` : 'recorded';
+  if (x.src === 'ebird') detail = tab === 'recent' ? `${x.count === null ? 'seen' : `×${x.count}`} · ${escapeHtml(shortDate(x.date))}` : '<span class="last-seen" data-last-ebird>last seen <span class="dots">…</span></span>';
   else if (tab === 'recent') detail = `${x.n} sighting${x.n === 1 ? '' : 's'} · ${escapeHtml(shortDate(x.date))}`;
-  else detail = `${x.n} sighting${x.n === 1 ? '' : 's'}`;
+  else detail = `${x.n} sighting${x.n === 1 ? '' : 's'}<span class="last-seen" data-last-inat></span>`;
   const inner = `${srcBadge(x.src)}<span>${detail}</span>`;
   return x.url ? `<a class="src-line" href="${escapeHtml(x.url)}" target="_blank" rel="noopener">${inner}</a>` : `<span class="src-line">${inner}</span>`;
 }
@@ -566,7 +566,7 @@ function sourceLineHtml(x, tab) {
 function birdRowHtml(b, tab) {
   const nameHref = b.code ? `https://ebird.org/species/${encodeURIComponent(b.code)}` : `https://www.inaturalist.org/taxa/search?q=${encodeURIComponent(b.sci || b.com)}`;
   const own = b.photo; // iNaturalist photo taken here
-  return `<div class="bird" data-sci="${escapeHtml(b.sci)}" data-name="${escapeHtml((b.com + ' ' + b.sci).toLowerCase())}"${own ? ' data-own-photo' : ''}>
+  return `<div class="bird" data-sci="${escapeHtml(b.sci)}" data-code="${escapeHtml(b.code || '')}" data-name="${escapeHtml((b.com + ' ' + b.sci).toLowerCase())}"${own ? ' data-own-photo' : ''}>
       <a class="bird-photo${own ? ' loaded' : ''}" target="_blank" rel="noopener" ${own ? `href="${escapeHtml(own.url)}" title="${escapeHtml(own.attribution)} · iNaturalist"` : ''} aria-label="Photo of ${escapeHtml(b.com)}">${own ? `<img src="${escapeHtml(own.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">${'<span class="photo-src">iNat</span>'}` : ICON.bird}</a>
       <div class="bird-body">
         <a class="bird-text" href="${nameHref}" data-open-bird="${escapeHtml(b.sci)}" data-code="${escapeHtml(b.code || '')}" data-com="${escapeHtml(b.com)}">
@@ -600,6 +600,56 @@ async function fillPhotos(listEl) {
       a.prepend(img);
     }
   }
+}
+
+// ---- last recorded date per bird (All recorded tab) ----
+function seenText(date) {
+  const t = toTime(date);
+  if (!t) return '';
+  const days = Math.floor((Date.now() - t) / 864e5);
+  if (days <= 0) return 'today';
+  if (days === 1) return 'yesterday';
+  const d = new Date(t);
+  const sameYear = d.getFullYear() === new Date().getFullYear();
+  return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', ...(sameYear ? {} : { year: 'numeric' }) });
+}
+
+function fillLastSeen(listEl, h, rows, cancelled) {
+  const note = listEl.querySelector('[data-lastseen-note]');
+  // iNaturalist: latest of its 200 most recent bird observations nearby
+  inat.recentNear(h.lat, h.lng, null).then(({ obs }) => {
+    const latest = {};
+    for (const o of obs) if (!latest[o.sci] || toTime(o.date) > toTime(latest[o.sci])) latest[o.sci] = o.date;
+    listEl.querySelectorAll('.bird').forEach((row) => {
+      const el = row.querySelector('[data-last-inat]');
+      const d = latest[row.dataset.sci];
+      if (el && d) el.textContent = ` · last ${seenText(d)}`;
+    });
+  }).catch(() => {});
+
+  // eBird: read recent checklists until every species has a date
+  const codes = rows.filter((r) => r.code && r.sources.some((x) => x.src === 'ebird')).map((r) => r.code);
+  if (!codes.length) { note?.remove(); return; }
+  const update = (st) => {
+    if (cancelled()) return;
+    listEl.querySelectorAll('.bird[data-code]').forEach((row) => {
+      const el = row.querySelector('[data-last-ebird]');
+      if (!el || !row.dataset.code) return;
+      const d = st.dates[row.dataset.code];
+      if (d) { el.textContent = `last seen ${seenText(d)}`; el.classList.add('known'); el.dataset.t = String(toTime(d)); }
+      else if (st.done) el.textContent = st.complete ? 'not seen recently' : `not seen since ${seenText(st.oldest) || 'a while'}`;
+    });
+    if (note) {
+      const found = codes.filter((c) => st.dates[c]).length;
+      note.textContent = st.done
+        ? `Last-seen dates from the ${st.checked} most recent eBird checklists here (back to ${seenText(st.oldest) || '—'}).`
+        : `Finding last-seen dates… checked ${st.checked} of up to ${st.total} recent checklists (${found}/${codes.length} species dated).`;
+    }
+  };
+  ebird.lastSeenAtHotspot(h.id, codes, update, cancelled).catch((err) => {
+    if (note && !cancelled()) note.textContent = `Couldn't get last-seen dates: ${err.message}`;
+    listEl.querySelectorAll('[data-last-ebird]:not(.known)').forEach((el) => { el.textContent = 'recorded'; });
+  });
 }
 
 // ---- identification inside bird lists ----
@@ -728,11 +778,13 @@ async function loadBirds(h, hotspotOpts = {}) {
       ? `${rows.length} species in the last ${ebird.RECENT_DAYS} days · ${nE} on eBird, ${nI} on iNaturalist (within ${inat.NEAR_RADIUS_KM} km) · newest first`
       : `${rows.length} species · ${nE} on eBird, ${nI} on iNaturalist (within ${inat.NEAR_RADIUS_KM} km) · field-guide order`;
     listEl.innerHTML = problemHtml + `<p class="small muted bird-note">${note}${res.stale ? ' · offline copy' : ''}</p>`
+      + (tab === 'all' ? '<p class="small muted lastseen-note" data-lastseen-note></p>' : '')
       + rows.map((b) => birdRowHtml(b, tab)).join('')
       + '<p class="small muted bird-credit">Tap <b>ID notes</b> for what to look for (plumage, juveniles, similar species), or a bird\'s name for its full page and recent sightings. Labels show where each sighting came from. Photos marked "iNat" were taken here; others are from Wikipedia.</p>';
     filterEl.hidden = rows.length < 15;
     filterEl.value = '';
     wireIdNotes(listEl);
+    if (tab === 'all') fillLastSeen(listEl, h, rows, () => !stillHere() || birdTab !== 'all');
     listEl.querySelectorAll('[data-open-bird]').forEach((a) => a.addEventListener('click', (ev) => {
       ev.preventDefault();
       const { openBird: sci, code, com } = a.dataset;

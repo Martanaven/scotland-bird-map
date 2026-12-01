@@ -37,7 +37,7 @@ Then open it from the new icon and enter your API key once on that device too.
 | Add a spot | **Add spot** button, then tap the map. Or right-click (PC) / long-press (phone) → *Add photo spot here* |
 | Browse hotspots like Rightmove | Zoom in: each hotspot shows its species count. Teal = new, faded = viewed, gold ★ = reviewed by you |
 | See a list of what's in view | **List** chip (sort by species, your rating, recently birded or name) |
-| See the birds at a hotspot | Tap it → **Birds here**: *Last 30 days* or *All recorded*, combining eBird and iNaturalist sightings within 1.5 km. Each bird is labelled with the source(s) it came from |
+| See the birds at a hotspot | Tap it → **Birds here**: *Last 30 days* or *All recorded*, combining eBird and iNaturalist sightings within 1.5 km. Each bird is labelled with the source(s) it came from, and in *All recorded* with when it was **last seen** there |
 | Find where a bird was seen recently | Type its name in the search bar (spelling doesn't need to be exact: "ospry" offers *Did you mean… Osprey*). Pick it to see recent sightings across Scotland from eBird and iNaturalist, listed and on the map |
 | See bird photos from a spot | The photo strip at the top of any hotspot or spot: your own photos plus bird photos taken nearby from iNaturalist. Tap to view full screen |
 | Add your own photos | **Add photos** in the strip (camera or gallery). Stored only on that device, not included in Export |

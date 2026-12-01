@@ -81,11 +81,12 @@ function tidyObs(o) {
 }
 
 // Bird observations within NEAR_RADIUS_KM of a point in the last `days` days.
+// days = null: no date limit (the 200 most recent observations).
 export async function recentNear(lat, lng, days = 30) {
-  const key = `inat:near:${lat.toFixed(4)},${lng.toFixed(4)}:${days}`;
+  const key = `inat:near:${lat.toFixed(4)},${lng.toFixed(4)}:${days ?? 'all'}`;
   const res = await cached(key, NEAR_TTL, async () => {
     const data = await apiGet('observations', {
-      iconic_taxa: 'Aves', lat, lng, radius: NEAR_RADIUS_KM, d1: daysAgo(days),
+      iconic_taxa: 'Aves', lat, lng, radius: NEAR_RADIUS_KM, ...(days ? { d1: daysAgo(days) } : {}),
       quality_grade: QUALITY, order_by: 'observed_on', order: 'desc', per_page: 200,
     });
     return (data.results || []).map(tidyObs).filter((o) => o && !o.obscured && o.sci);

@@ -110,7 +110,7 @@ export async function getNames(codes) {
     if (Array.isArray(rows)) {
       for (const r of rows) {
         if (!r.speciesCode) continue;
-        taxa[r.speciesCode] = { com: r.comName || r.speciesCode, sci: r.sciName || '', cat: r.category || 'species', order: Number(r.taxonOrder) || 0 };
+        taxa[r.speciesCode] = { com: r.comName || r.speciesCode, sci: r.sciName || '', cat: r.category || 'species', order: Number(r.taxonOrder) || 0, reportAs: r.reportAs || null };
       }
     }
   }
@@ -183,4 +183,75 @@ export async function getSpeciesRecent(code) {
     })).filter((o) => Number.isFinite(o.lat) && Number.isFinite(o.lng)) : [];
   });
   return { fetchedAt: res.fetchedAt, stale: res.stale, obs: res.data };
+}
+
+// ---------- last recorded date of each species at a hotspot ----------
+// eBird's API only gives dates for the last 30 days, so we read the hotspot's
+// checklists newest first until every species has a date (or we've checked
+// MAX_CHECKLISTS). Checklists never change, so each is fetched only once.
+
+export const MAX_CHECKLISTS = 60;
+
+async function checklistFeed(locId) {
+  const res = await cachedFetch('feed:' + locId, RECENT_MAX_AGE, async () => {
+    const rows = await apiGet(`product/lists/${encodeURIComponent(locId)}?maxResults=200`);
+    return Array.isArray(rows) ? rows.map((r) => r.subId || r.subID).filter(Boolean) : [];
+  });
+  return res.data;
+}
+
+async function checklistSpecies(subId) {
+  const key = 'chk:' + subId;
+  const hit = await kv.get(key).catch(() => undefined);
+  if (hit) return hit;
+  const c = await apiGet(`product/checklist/view/${encodeURIComponent(subId)}`);
+  const rec = { date: c?.obsDt || null, codes: [...new Set((c?.obs || []).map((o) => o.speciesCode).filter(Boolean))] };
+  await kv.set(key, rec).catch(() => {});
+  return rec;
+}
+
+// wanted: species codes. onUpdate({ dates, checked, total, oldest, done }) is
+// called as results come in. Returns the same object when finished.
+export async function lastSeenAtHotspot(locId, wanted, onUpdate = () => {}, cancelled = () => false) {
+  const cacheKey = 'lastseen:' + locId;
+  const want = new Set(wanted);
+  const cached = await kv.get(cacheKey).catch(() => undefined);
+  if (cached && Date.now() - cached.fetchedAt < 12 * 60 * 60 * 1000 && wanted.every((c) => cached.dates[c] || cached.complete)) {
+    const out = { ...cached, done: true };
+    onUpdate(out);
+    return out;
+  }
+
+  const feed = await checklistFeed(locId);
+  const state = { dates: {}, checked: 0, total: Math.min(feed.length, MAX_CHECKLISTS), oldest: null, done: false, complete: false };
+  const taxa = await loadTaxa();
+  const toSpecies = (code) => taxa[code]?.reportAs || code; // subspecies forms count as the species
+  const remaining = () => [...want].filter((c) => !state.dates[c]).length;
+
+  let next = 0;
+  async function worker() {
+    while (next < state.total && remaining() > 0 && !cancelled()) {
+      const subId = feed[next++];
+      let rec;
+      try { rec = await checklistSpecies(subId); } catch { continue; }
+      const unknown = rec.codes.filter((c) => !taxa[c]);
+      if (unknown.length) await getNames(unknown).catch(() => {});
+      for (const code of rec.codes.map(toSpecies)) {
+        if (!rec.date) continue;
+        const prev = state.dates[code];
+        if (!prev || rec.date > prev) state.dates[code] = rec.date;
+      }
+      state.checked++;
+      if (rec.date && (!state.oldest || rec.date < state.oldest)) state.oldest = rec.date;
+      onUpdate({ ...state });
+    }
+  }
+  await Promise.all([worker(), worker()]);
+  if (cancelled()) return state; // left the page: don't cache a partial result
+  state.done = true;
+  // "complete": every checklist available was read, so missing dates are older than the feed
+  state.complete = remaining() === 0 || feed.length <= MAX_CHECKLISTS;
+  await kv.set(cacheKey, { fetchedAt: Date.now(), ...state }).catch(() => {});
+  onUpdate({ ...state });
+  return state;
 }

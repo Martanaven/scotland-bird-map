@@ -106,6 +106,14 @@ requires, because nothing private is in it.
 - **Dark mode:** ☰ → Appearance → Auto / Light / Dark (saved per device). All colours are variables switched by `html.dark`; a small inline
   script applies the saved choice before the first paint. The OpenStreetMap tiles are darkened with a CSS filter; satellite is unchanged.
 
+## 3g. Last recorded date per bird
+- In *All recorded*, each eBird label shows **"last seen <date>"** (year added when it's not this year). eBird's API only gives dates
+  for 30 days, so the app reads the hotspot's checklists newest first (`/product/lists/{locId}`, then `/product/checklist/view/{subId}`),
+  two at a time, until every species has a date or 60 checklists have been read. Subspecies forms count towards their species.
+  Each checklist is fetched once and cached for good; the result per hotspot is cached for 12 hours. Species not found say
+  "not seen since <oldest checklist checked>" (or "not seen recently" when every available checklist was read).
+- The iNaturalist label shows the latest date among the 200 most recent bird observations within 1.5 km.
+
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
 - Popup: name, number of species recorded, date of the latest observation, a link to the eBird hotspot page, and
