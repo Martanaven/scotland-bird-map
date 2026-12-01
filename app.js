@@ -5,6 +5,7 @@ import { getPhotos, wikiUrl } from './photos.js';
 import * as inat from './inat.js';
 import { BirdIndex } from './birdsearch.js';
 import { photoStripHtml, loadPhotoStrip } from './sitephotos.js';
+import { getBirdInfo, GROUPS as ID_GROUPS } from './birdinfo.js';
 
 const APP_VERSION = '1.0.0';
 const SCOTLAND_CENTER = [57.0, -4.2];
@@ -509,7 +510,7 @@ function showHotspot(id, opts = {}) {
     </ul>`);
   setSelected({ type: 'hotspot', id });
   loadPhotoStrip(panelBody, { site: 'h:' + h.id, lat: h.lat, lng: h.lng, name: h.name, stillHere: () => selected?.type === 'hotspot' && selected.id === h.id, toast });
-  loadBirds(h);
+  loadBirds(h, { back });
   bindBack(back);
   panelBody.querySelector('[data-act="save"]')?.addEventListener('click', () => openSpotForm({ name: h.name, lat: h.lat, lng: h.lng, ebirdLocId: h.id }));
   panelBody.querySelector('[data-act="edit"]')?.addEventListener('click', () => openSpotForm(review));
@@ -567,7 +568,7 @@ function birdRowHtml(b, tab) {
   return `<div class="bird" data-sci="${escapeHtml(b.sci)}" data-name="${escapeHtml((b.com + ' ' + b.sci).toLowerCase())}"${own ? ' data-own-photo' : ''}>
       <a class="bird-photo${own ? ' loaded' : ''}" target="_blank" rel="noopener" ${own ? `href="${escapeHtml(own.url)}" title="${escapeHtml(own.attribution)} · iNaturalist"` : ''} aria-label="Photo of ${escapeHtml(b.com)}">${own ? `<img src="${escapeHtml(own.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">${'<span class="photo-src">iNat</span>'}` : ICON.bird}</a>
       <div class="bird-body">
-        <a class="bird-text" href="${nameHref}" target="_blank" rel="noopener">
+        <a class="bird-text" href="${nameHref}" data-open-bird="${escapeHtml(b.sci)}" data-code="${escapeHtml(b.code || '')}" data-com="${escapeHtml(b.com)}">
           <span class="bird-name">${escapeHtml(b.com)}</span><span class="bird-sci">${escapeHtml(b.sci)}</span>
         </a>
         <div class="src-lines">${b.sources.map((x) => sourceLineHtml(x, tab)).join('')}</div>
@@ -597,7 +598,7 @@ async function fillPhotos(listEl) {
   }
 }
 
-async function loadBirds(h) {
+async function loadBirds(h, hotspotOpts = {}) {
   const listEl = $('#bird-list');
   const filterEl = $('#bird-filter');
   if (!listEl) return;
@@ -666,9 +667,16 @@ async function loadBirds(h) {
       : `${rows.length} species · ${nE} on eBird, ${nI} on iNaturalist (within ${inat.NEAR_RADIUS_KM} km) · field-guide order`;
     listEl.innerHTML = problemHtml + `<p class="small muted bird-note">${note}${res.stale ? ' · offline copy' : ''}</p>`
       + rows.map((b) => birdRowHtml(b, tab)).join('')
-      + '<p class="small muted bird-credit">Labels show where each sighting came from. Photos marked "iNat" were taken here (tap for the observation); others are from Wikipedia.</p>';
+      + '<p class="small muted bird-credit">Tap a bird\'s name for identification notes (size, plumage, juveniles) and its recent sightings. Labels show where each sighting came from. Photos marked "iNat" were taken here; others are from Wikipedia.</p>';
     filterEl.hidden = rows.length < 15;
     filterEl.value = '';
+    listEl.querySelectorAll('[data-open-bird]').forEach((a) => a.addEventListener('click', (ev) => {
+      ev.preventDefault();
+      const { openBird: sci, code, com } = a.dataset;
+      const bird = (code && birdIndex?.birds.find((x) => x.code === code)) || { code: code || null, com, sci };
+      const backOpts = { ...hotspotOpts };
+      showBird(bird, { tab: 'about', back: { label: `Back to ${h.name}`, run: () => { clearBirdView(); showHotspot(h.id, backOpts); } } });
+    }));
     fillPhotos(listEl).catch(() => {});
   }
   show();
@@ -1247,39 +1255,104 @@ function sightingRowHtml(o, i) {
     </button>`;
 }
 
-async function showBird(bird) {
+const FACT_ICON = {
+  length: '<svg viewBox="0 0 24 24"><path d="M3 12h18M3 9v6M21 9v6M8 11v2M13 11v2M18 11v2"/></svg>',
+  wingspan: '<svg viewBox="0 0 24 24"><path d="M2 14c4-1 7-4 10-4s6 3 10 4M12 10v4"/></svg>',
+  weight: '<svg viewBox="0 0 24 24"><path d="M6 20h12l-2-11H8zM9 9a3 3 0 0 1 6 0"/></svg>',
+};
+const IUCN_CLASS = { LC: 'lc', NT: 'nt', VU: 'vu', EN: 'en', CR: 'cr' };
+
+async function loadBirdAbout(bird, title) {
+  const box = $('#bird-about');
+  if (!box || birdView?.bird !== bird) return;
+  let info;
+  try {
+    info = await getBirdInfo(bird.sci, title);
+  } catch (err) {
+    if (birdView?.bird === bird) box.innerHTML = `<p class="muted">${escapeHtml(navigator.onLine === false ? 'You\'re offline and these notes haven\'t been saved yet.' : 'Couldn\'t load identification notes from Wikipedia.')}</p>`;
+    return;
+  }
+  if (birdView?.bird !== bird || !document.body.contains(box)) return;
+  if (!info.title) { box.innerHTML = '<p class="muted">No Wikipedia article found for this species.</p>'; return; }
+
+  const facts = [
+    ['length', 'Length', info.facts.length],
+    ['wingspan', 'Wingspan', info.facts.wingspan],
+    ['weight', 'Weight', info.facts.weight],
+  ].filter(([, , v]) => v);
+  const factHtml = facts.map(([k, label, v]) => `<div class="fact">${FACT_ICON[k]}<span class="fact-label">${label}</span><span class="fact-value">${escapeHtml(v)}</span></div>`).join('')
+    + (info.status ? `<div class="fact"><span class="iucn iucn-${IUCN_CLASS[info.status.code] || 'other'}">${escapeHtml(info.status.code)}</span><span class="fact-label">Global status</span><span class="fact-value">${escapeHtml(info.status.label)}</span></div>` : '');
+
+  const groupsHtml = ID_GROUPS
+    .filter((g) => info.groups[g.key]?.length)
+    .map((g) => `<div class="id-group id-${g.key}"><h3>${escapeHtml(g.label)}</h3>${info.groups[g.key].map((x) => `<p>${escapeHtml(x)}</p>`).join('')}</div>`)
+    .join('');
+  const general = info.general.length ? `<div class="id-group id-general"><h3>Appearance</h3>${info.general.map((x) => `<p>${escapeHtml(x)}</p>`).join('')}</div>` : '';
+  const voice = info.voice.length ? `<div class="id-group id-voice"><h3>Voice</h3>${info.voice.map((x) => `<p>${escapeHtml(x)}</p>`).join('')}</div>` : '';
+  const nothing = !general && !groupsHtml && !voice;
+
+  box.innerHTML = `
+    ${factHtml ? `<div class="facts">${factHtml}</div>` : ''}
+    <h2 class="section-title">What to look for</h2>
+    ${nothing ? `<div class="id-group"><p>${info.lead.map(escapeHtml).join(' ')}</p><p class="muted small">The Wikipedia article has no separate description section for this species.</p></div>` : general + groupsHtml + voice}
+    <p class="small muted id-credit">From the Wikipedia article <a href="${wikiUrl(info.title)}" target="_blank" rel="noopener">${escapeHtml(info.title)}</a> (text CC BY-SA), picked out automatically, so check the article for full detail.${info.status ? ' Status from the IUCN Red List via Wikidata.' : ''}</p>`;
+}
+
+let birdPanelTab = 'about';
+async function showBird(bird, opts = {}) {
   clearBirdView();
-  const back = { label: `Back to ${bird.com}`, run: () => showBird(bird) };
+  const tab = opts.tab || 'sightings';
+  birdPanelTab = tab;
+  // Children of this view (e.g. a hotspot opened from a sighting) come back here.
+  const back = { label: `Back to ${bird.com}`, run: () => showBird(bird, { ...opts, tab: birdPanelTab }) };
   openPanel(`
+    ${backLinkHtml(opts.back)}
     <div class="bird-hero">
       <a class="bird-photo big" target="_blank" rel="noopener" data-hero>${ICON.bird}</a>
       <div><h1>${escapeHtml(bird.com)}</h1><div class="kicker"><i>${escapeHtml(bird.sci)}</i></div></div>
     </div>
     <div class="panel-actions">
-      <a class="btn" href="https://ebird.org/species/${encodeURIComponent(bird.code)}" target="_blank" rel="noopener">${ICON.ext}eBird</a>
+      ${bird.code ? `<a class="btn" href="https://ebird.org/species/${encodeURIComponent(bird.code)}" target="_blank" rel="noopener">${ICON.ext}eBird</a>` : ''}
       <a class="btn" href="https://www.inaturalist.org/taxa/search?q=${encodeURIComponent(bird.sci)}" target="_blank" rel="noopener">${ICON.ext}iNaturalist</a>
     </div>
+    <div class="bird-tabs" role="tablist">
+      <button type="button" role="tab" data-btab="about" aria-selected="${tab === 'about'}">Identification</button>
+      <button type="button" role="tab" data-btab="sightings" aria-selected="${tab === 'sightings'}">Recent sightings</button>
+    </div>
+    <section id="bird-about" ${tab === 'about' ? '' : 'hidden'}><div class="bird-loading"><span class="spinner"></span>Loading identification notes…</div></section>
+    <section id="bird-sightings" ${tab === 'sightings' ? '' : 'hidden'}>
     <h2 class="section-title">Recent sightings in Scotland</h2>
     <div class="src-filter" role="group" aria-label="Show sightings from">
       <button type="button" data-src="all" aria-pressed="true">All</button>
       <button type="button" data-src="ebird" aria-pressed="false">eBird</button>
       <button type="button" data-src="inat" aria-pressed="false">iNaturalist</button>
     </div>
-    <div id="sightings"><div class="bird-loading"><span class="spinner"></span>Finding recent sightings…</div></div>`);
+    <div id="sightings"><div class="bird-loading"><span class="spinner"></span>Finding recent sightings…</div></div>
+    </section>`);
   birdView = { bird, back };
   document.body.classList.add('bird-mode');
   sightingsLayer.addTo(map);
+  bindBack(opts.back);
+  panelBody.querySelectorAll('[data-btab]').forEach((b) => b.addEventListener('click', () => {
+    birdPanelTab = b.dataset.btab;
+    panelBody.querySelectorAll('[data-btab]').forEach((x) => x.setAttribute('aria-selected', String(x === b)));
+    $('#bird-about').hidden = birdPanelTab !== 'about';
+    $('#bird-sightings').hidden = birdPanelTab !== 'sightings';
+  }));
 
-  // Hero photo (Wikipedia)
+  // Hero photo (Wikipedia), then identification notes from the same article
   getPhotos([bird.sci]).then((ph) => {
     const p = ph[bird.sci];
     const a = panelBody.querySelector('[data-hero]');
-    if (!a || !p) return;
-    if (p.title) a.href = wikiUrl(p.title);
-    if (p.thumb) { a.innerHTML = `<img src="${escapeHtml(p.thumb)}" alt="${escapeHtml(bird.com)}" crossorigin="anonymous">`; a.classList.add('loaded'); }
-  }).catch(() => {});
+    if (a && p?.title) a.href = wikiUrl(p.title);
+    if (a && p?.thumb) { a.innerHTML = `<img src="${escapeHtml(p.thumb)}" alt="${escapeHtml(bird.com)}" crossorigin="anonymous">`; a.classList.add('loaded'); }
+    return p?.title;
+  }).catch(() => null).then((title) => loadBirdAbout(bird, title));
 
-  const [e, i] = await Promise.allSettled([ebird.getSpeciesRecent(bird.code), inat.recentInScotland(bird.sci)]);
+  const [e, i] = await Promise.allSettled([
+    bird.code ? ebird.getSpeciesRecent(bird.code) : Promise.resolve({ obs: [] }),
+    inat.recentInScotland(bird.sci),
+  ]);
   if (birdView?.bird !== bird) return;
   const all = [
     ...(e.status === 'fulfilled' ? e.value.obs : []),

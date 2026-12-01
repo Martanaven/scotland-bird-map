@@ -92,6 +92,14 @@ requires, because nothing private is in it.
   openly licensed iNaturalist bird photos taken within 1.5 km, and geotagged Wikimedia Commons photos within 1 km. Each photo shows its source and credit,
   and opens in a full-screen viewer.
 
+## 3e. Identification notes ("what to look for")
+- The bird panel has two tabs: **Identification** and **Recent sightings**. Opened from a hotspot list it starts on Identification; from search, on sightings.
+- Source: the species' English Wikipedia article (TextExtracts API). The Description/Identification sections are split into sentences;
+  length, wingspan and weight are pulled out with patterns, and the sentences are grouped (juvenile & immature, male vs female, seasonal plumage,
+  female, male, in flight, similar species, voice, appearance). Sentences that only give size numbers are left out, since those show as key facts.
+- Global conservation status (IUCN) from Wikidata (P141). Text credited CC BY-SA with a link to the article. Cached 30 days.
+- The grouping is picked out automatically, so the panel links to the full article for detail.
+
 ## 4. eBird hotspots layer
 - `GET https://api.ebird.org/v2/ref/hotspot/GB-SCT?fmt=json`, with the `X-eBirdApiToken` header, called straight from the browser.
 - Popup: name, number of species recorded, date of the latest observation, a link to the eBird hotspot page, and

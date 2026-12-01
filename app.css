@@ -246,9 +246,31 @@ a.src-line:hover span:last-child { color: var(--primary); text-decoration: under
 .sight.approx { border-style: dashed; opacity: .75; }
 .sight-pop { max-width: 240px; }
 .sight-pop-img { width: 100%; max-height: 160px; object-fit: cover; border-radius: 6px; display: block; }
-body.bird-mode .pill-anchor { opacity: .35; }
+body.bird-mode .pill { opacity: .35; }
 body.bird-mode .hs-cluster { opacity: .35; }
 .r-icon.bird { background: #fef7e0; color: #b06000; }
+
+/* Identification notes */
+.facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin: 12px 0 16px; }
+.fact { display: grid; gap: 2px; padding: 10px 12px; border-radius: 10px; background: var(--surface-2); }
+.fact svg { width: 20px; height: 20px; color: var(--primary); }
+.fact-label { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.fact-value { font-weight: 600; font-size: 15px; }
+.iucn { justify-self: start; padding: 1px 7px; border-radius: 10px; font-size: 11px; font-weight: 700; color: #fff; background: #5f6368; }
+.iucn-lc { background: #188038; } .iucn-nt { background: #7cb342; } .iucn-vu { background: #f9ab00; color: #3c2a00; }
+.iucn-en { background: #e8710a; } .iucn-cr { background: #d93025; }
+.id-group { padding: 10px 0 10px 14px; border-left: 3px solid var(--line); margin-bottom: 10px; }
+.id-group h3 { margin: 0 0 4px; font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.id-group p { margin: 0 0 6px; }
+.id-juvenile { border-left-color: #fbbc04; }
+.id-male { border-left-color: #1a73e8; }
+.id-female { border-left-color: #e52592; }
+.id-sexes { border-left-color: #9334e6; }
+.id-seasonal { border-left-color: #12b5cb; }
+.id-flight { border-left-color: #188038; }
+.id-similar { border-left-color: #e8710a; }
+.id-voice { border-left-color: #5f6368; }
+.id-credit { margin-top: 14px; }
 
 /* Photo strip (like Google Maps) */
 .photo-strip { margin: 10px -20px 4px; }

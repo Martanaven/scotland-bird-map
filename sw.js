@@ -29,6 +29,7 @@ const SHELL = [
   'inat.js',
   'birdsearch.js',
   'sitephotos.js',
+  'birdinfo.js',
   'manifest.webmanifest',
   'vendor/leaflet/leaflet.js',
   'vendor/leaflet/leaflet.css',

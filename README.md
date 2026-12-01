@@ -41,6 +41,7 @@ Then open it from the new icon and enter your API key once on that device too.
 | Find where a bird was seen recently | Type its name in the search bar (spelling doesn't need to be exact: "ospry" offers *Did you mean… Osprey*). Pick it to see recent sightings across Scotland from eBird and iNaturalist, listed and on the map |
 | See photos of a spot | The photo strip at the top of any hotspot or spot: your own photos, bird photos from iNaturalist taken nearby, and Wikimedia Commons photos of the place. Tap to view full screen |
 | Add your own photos | **Add photos** in the strip (camera or gallery). Stored only on that device, not included in Export |
+| Learn what to look for | Tap any bird's name → **Identification**: length, wingspan, weight, global status, and notes grouped as appearance, male vs female, juvenile & immature, seasonal plumage, in flight, similar species and voice (from Wikipedia) |
 | Review a hotspot | Tap it → **Review this spot** (rating, species, months, light, hide, access notes) |
 | Edit / move / delete | Tap your spot → **Edit** (drag the blue pin to move it) or **Delete** (can be undone) |
 | Search | Type to find your spots and hotspots instantly; press Enter to search place names |
@@ -75,6 +76,7 @@ Leaflet.markercluster 1.5.3 are copied into `vendor/` so the app works offline.
 | `photos.js` | Bird photos: each species' lead image from Wikipedia, looked up by scientific name and cached |
 | `inat.js` | iNaturalist API (no key): sightings near a spot, species counts, one species across Scotland, photos |
 | `birdsearch.js` | Forgiving bird-name search (spelling mistakes, Scottish names like "bonxie") |
+| `birdinfo.js` | Identification notes: pulls size and plumage details from the species' Wikipedia article; IUCN status from Wikidata |
 | `sitephotos.js` | Photo strip and full-screen viewer: your photos (IndexedDB), iNaturalist, Wikimedia Commons |
 | `sw.js` | Service worker: offline use, update checks, caching of map tiles you've viewed |
 | `manifest.webmanifest`, `icons/` | Home-screen app details |
